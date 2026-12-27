@@ -8373,12 +8373,45 @@ async function recognizePlan(img){
     trimmed=0;
     while(bx1-bx0>90&&trimmed<maxTrimX&&colDens(bx1)<.035){bx1--;trimmed++}
   }else{
-    var minX=W,minY=H,maxX=0,maxY=0;
-    for(y=0;y<H;y++)for(x=0;x<W;x++)if(gray[y*W+x]<170){
-      if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;
+    /* 浅色背景（平台截图白底+彩色填充+四周尺寸线）：不能用暗像素
+       范围——尺寸线/数字/指北针/底部说明会把包围盒撑满全图，户型
+       主体只占一小块，网格全被尺寸线污染。改用「室内像素」（非纯白
+       填充或墙线）的最大连通域定位主体：填充色块与墙线连成一片，
+       尺寸线/文字是孤立细线小块，天然排除。连通域太小才回退暗像素。 */
+    var interior=new Uint8Array(W*H);
+    for(i=0;i<W*H;i++){
+      var r=data[i*4],g2=data[i*4+1],b=data[i*4+2];
+      var mx=Math.max(r,g2,b),mn=Math.min(r,g2,b);
+      interior[i]=(mx<250||mx-mn>10)?1:0;
     }
-    if(maxX-minX<80||maxY-minY<80)throw new Error("未找到墙体线条，可能不是平面户型图");
-    bx0=minX;by0=minY;bx1=maxX;by1=maxY;
+    var lab2=new Int32Array(W*H),best2={id:0,size:0},cur2=0;
+    var stack2=new Int32Array(W*H);
+    for(i=0;i<W*H;i++){
+      if(!interior[i]||lab2[i])continue;
+      cur2++;var sp2=0,size2=0;stack2[sp2++]=i;lab2[i]=cur2;
+      while(sp2>0){
+        var p2=stack2[--sp2];size2++;
+        var px2=p2%W,py2=(p2/W)|0;
+        if(px2>0&&interior[p2-1]&&!lab2[p2-1]){lab2[p2-1]=cur2;stack2[sp2++]=p2-1}
+        if(px2<W-1&&interior[p2+1]&&!lab2[p2+1]){lab2[p2+1]=cur2;stack2[sp2++]=p2+1}
+        if(py2>0&&interior[p2-W]&&!lab2[p2-W]){lab2[p2-W]=cur2;stack2[sp2++]=p2-W}
+        if(py2<H-1&&interior[p2+W]&&!lab2[p2+W]){lab2[p2+W]=cur2;stack2[sp2++]=p2+W}
+      }
+      if(size2>best2.size)best2={id:cur2,size:size2};
+    }
+    if(best2.size>=W*H*.03){
+      bx0=W;by0=H;bx1=0;by1=0;
+      for(y=0;y<H;y++)for(x=0;x<W;x++)if(lab2[y*W+x]===best2.id){
+        if(x<bx0)bx0=x;if(x>bx1)bx1=x;if(y<by0)by0=y;if(y>by1)by1=y;
+      }
+    }else{
+      var minX=W,minY=H,maxX=0,maxY=0;
+      for(y=0;y<H;y++)for(x=0;x<W;x++)if(gray[y*W+x]<170){
+        if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;
+      }
+      if(maxX-minX<80||maxY-minY<80)throw new Error("未找到墙体线条，可能不是平面户型图");
+      bx0=minX;by0=minY;bx1=maxX;by1=maxY;
+    }
   }
   var cw=bx1-bx0+1,ch=by1-by0+1;
   if(cw<90||ch<90)throw new Error("平面区域太小（"+cw+"×"+ch+"px），请换更清晰的大图");
@@ -8486,11 +8519,17 @@ async function recognizePlan(img){
   function cellInside(cx,cy){
     var x0=xs[cx]+4,x1=xs[cx+1]-3,y0=ys[cy]+4,y1=ys[cy+1]-3;
     if(x1<=x0||y1<=y0)return false;
-    var brightC=0,maskC=0,n=0;
+    var brightC=0,maskC=0,fillC=0,n=0;
     for(var yy=y0;yy<y1;yy+=2)for(var xx=x0;xx<x1;xx+=2){
       n++;if(crop[yy*cw+xx]>105)brightC++;if(mask[yy*cw+xx])maskC++;
+      var di=(yy*cw+xx)*3;
+      var mx=Math.max(cropRGB[di],cropRGB[di+1],cropRGB[di+2]);
+      var mn=Math.min(cropRGB[di],cropRGB[di+1],cropRGB[di+2]);
+      if(mx<250||mx-mn>10)fillC++;
     }
-    return darkBg?(brightC/n>.4):(maskC/n<.55);
+    /* 浅色背景：室内=填充色占比过半。旧判定（暗像素<55%）把主体
+       包围盒内的室外白区（凹口/翼侧）也算室内，生成整片假房间。 */
+    return darkBg?(brightC/n>.4):(fillC/n>.5);
   }
   function coverageV(x,y0,y1){
     var hit=0,n=Math.max(1,y1-y0);
@@ -8580,15 +8619,15 @@ async function recognizePlan(img){
     return runs;
   }
   adj.slice().sort(function(p,q){return p.coverage-q.coverage}).forEach(function(e){
-    if(e.coverage<.30){
-      /* 墙上有门洞宽的缺口（覆盖率 .10–.30 且缺口占边长 25%–75%）：
-         这是空门洞/开放通道穿墙，不合并房间，洞口留给门窗推断；
-         几乎无墙（覆盖率<.10）才是真开放连通，合并并记录合并边，
-         后续生成空门洞候选，不再让开放通道无声消失。 */
+    if(e.coverage<.12){
+      /* 几乎无墙才是真开放连通（客餐厅/玄关相连），合并并记录合并边，
+         后续生成空门洞候选。旧阈值 .30 会把带门洞的墙（覆盖率
+         .12–.30，门宽缺口）也合并，门连通的房间被并成一片——
+         这是空间分割一塌糊涂的主因之一，现收紧到 .12。 */
       if(find(e.a)!==find(e.b))mergedOpenEdges.push(e);
       union(e.a,e.b);return;
     }
-    if(e.coverage>.68)return;
+    if(e.coverage>.92)return;
     if(colorDist(cellColors[e.a],cellColors[e.b])>22)return;
     var A=compBox[find(e.a)],B=compBox[find(e.b)];
     if(!A||!B||find(e.a)===find(e.b))return;
@@ -8596,6 +8635,13 @@ async function recognizePlan(img){
     var bw=Math.max(A.x1,B.x1)-Math.min(A.x0,B.x0);
     var bh=Math.max(A.y1,B.y1)-Math.min(A.y0,B.y0);
     if((A.area+B.area)/(bw*bh)<.58)return; /* L 形过道碎片合并后矩形度约 .68 */
+    /* 覆盖率 .68–.92 的同色合并只允许小碎片/窄条（洁具隔断线、
+       窗框线切出的碎片），防止把同色相邻真房间并掉。 */
+    if(e.coverage>.68){
+      var small=Math.min(A.area,B.area)<cw*ch*.025;
+      var narrow=Math.min(A.x1-A.x0,A.y1-A.y0,B.x1-B.x0,B.y1-B.y0)<=30;
+      if(!small&&!narrow)return;
+    }
     if(union(e.a,e.b))colorMerges++;
   });
   var comps={};
