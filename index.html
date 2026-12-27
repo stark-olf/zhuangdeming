@@ -5682,22 +5682,32 @@ function ocrCalibration(rooms,stats){
     totalEst:rectTotal*(stats.medianRatio||1)};
 }
 /*OCR-PURE-END*/
-var OCR_CDN={
-  lib:"https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
-  worker:"https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",
-  core:"https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1",
-  lang:"https://cdn.jsdelivr.net/gh/naptha/tessdata@gh-pages/4.0.0_best_int"};
+/* OCR 引擎走 jsDelivr 多线路：主线路在大陆网络下不可达/超时时自动换下一条，
+   四条线路文件完全一致，均为免费 CDN，不增加托管成本。 */
+var OCR_CDN_HOSTS=["cdn.jsdelivr.net","gcore.jsdelivr.net",
+  "fastly.jsdelivr.net","testingcf.jsdelivr.net"];
+function ocrCdn(host){return{
+  lib:"https://"+host+"/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
+  worker:"https://"+host+"/npm/tesseract.js@5.1.1/dist/worker.min.js",
+  core:"https://"+host+"/npm/tesseract.js-core@5.1.1",
+  lang:"https://"+host+"/gh/naptha/tessdata@gh-pages/4.0.0_best_int"};}
 var OCR_WORKER_PROMISE=null;
 function ocrProgress(msg){
   var el=$("recogHint");if(el)el.textContent=msg;
 }
-function loadOcrLib(){
+function loadOcrLib(host){
   if(window.Tesseract)return Promise.resolve();
   return new Promise(function(res,rej){
-    var s=document.createElement("script");
-    s.src=OCR_CDN.lib;
-    s.onload=function(){res()};
-    s.onerror=function(){rej(new Error("OCR 引擎下载失败（网络或 CDN 不可达）"))};
+    var s=document.createElement("script"),done=false;
+    var timer=setTimeout(function(){
+      if(!done){done=true;s.remove();rej(new Error("OCR 引擎下载超时"));}
+    },20000);
+    s.src=ocrCdn(host).lib;
+    s.onload=function(){if(!done){done=true;clearTimeout(timer);res();}};
+    s.onerror=function(){
+      if(!done){done=true;clearTimeout(timer);
+        rej(new Error("OCR 引擎下载失败（网络或 CDN 不可达）"));}
+    };
     document.head.appendChild(s);
   });
 }
@@ -5705,20 +5715,32 @@ function getOcrWorker(){
   if(OCR_WORKER_PROMISE)return OCR_WORKER_PROMISE;
   OCR_WORKER_PROMISE=(async function(){
     ocrProgress("文字识别：下载 OCR 引擎（首次约 9MB，之后缓存）…");
-    await loadOcrLib();
     var statusMap={"loading tesseract core":"载入 OCR 核心",
       "initializing tesseract":"初始化 OCR",
       "loading language traineddata":"下载中英语言包",
       "initializing api":"初始化识别接口",
       "recognizing text":"识别文字中"};
-    var worker=await window.Tesseract.createWorker(["chi_sim","eng"],1,{
-      workerPath:OCR_CDN.worker,corePath:OCR_CDN.core,langPath:OCR_CDN.lang,
-      logger:function(m){
-        if(m&&m.status)ocrProgress("文字识别："+(statusMap[m.status]||m.status)
-          +(m.progress!=null?" "+Math.round(m.progress*100)+"%":"")+"…");
-      }});
-    await worker.setParameters({tessedit_pageseg_mode:"11"});
-    return worker;
+    var lastErr=null;
+    for(var i=0;i<OCR_CDN_HOSTS.length;i++){
+      var host=OCR_CDN_HOSTS[i],cdn=ocrCdn(host);
+      try{
+        if(i>0)ocrProgress("文字识别：上一条线路不通，换线路 "
+          +(i+1)+"/"+OCR_CDN_HOSTS.length+" 重试…");
+        await loadOcrLib(host);
+        var worker=await Promise.race([
+          window.Tesseract.createWorker(["chi_sim","eng"],1,{
+            workerPath:cdn.worker,corePath:cdn.core,langPath:cdn.lang,
+            logger:function(m){
+              if(m&&m.status)ocrProgress("文字识别："+(statusMap[m.status]||m.status)
+                +(m.progress!=null?" "+Math.round(m.progress*100)+"%":"")+"…");
+            }}),
+          new Promise(function(_,rej){setTimeout(function(){
+            rej(new Error("OCR 引擎下载超时"));},90000);})]);
+        await worker.setParameters({tessedit_pageseg_mode:"11"});
+        return worker;
+      }catch(e){lastErr=e;}
+    }
+    throw lastErr||new Error("OCR 引擎下载失败（网络或 CDN 不可达）");
   })();
   OCR_WORKER_PROMISE.catch(function(){OCR_WORKER_PROMISE=null});
   return OCR_WORKER_PROMISE;
