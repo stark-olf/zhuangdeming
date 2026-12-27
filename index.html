@@ -8854,7 +8854,7 @@ async function recognizePlan(img){
       if(cov<.12)return; /* 门洞占段大半时覆盖率本就低，不能排除 */
       runs.forEach(function(gr){
         var w=(gr[1]-gr[0])/pxPerM;
-        if(w>=.5&&w<=3.6)cand.push({a:gr[0],b:gr[1],votes:1});
+        if(w>=.28&&w<=3.6)cand.push({a:gr[0],b:gr[1],votes:1,center:Math.abs(off)<=4?1:0});
       });
     });
     var merged=[];
@@ -8863,10 +8863,12 @@ async function recognizePlan(img){
       var m=merged.filter(function(m){
         /* 推拉门缺口在相邻扫描线错位半个门宽，区间相交即共识 */
         return Math.min(m.b,c.b)-Math.max(m.a,c.a)>0})[0];
-      if(m){m.votes++;m.a=Math.min(m.a,c.a);m.b=Math.max(m.b,c.b)}
-      else merged.push({a:c.a,b:c.b,votes:1});
+      if(m){m.votes++;m.center+=c.center;m.a=Math.min(m.a,c.a);m.b=Math.max(m.b,c.b)}
+      else merged.push({a:c.a,b:c.b,votes:1,center:c.center});
     });
-    return merged.filter(function(m){return m.votes>=2})
+    /* 必须有近墙心扫描线共识：偏出墙外的扫描线在填充区整段都是
+       「缺口」，只靠偏移线投票会把粗实线墙扫成门洞（1号假门） */
+    return merged.filter(function(m){return m.votes>=2&&m.center>=1})
       .map(function(m){return [m.a,m.b]});
   }
   function symHit(x,y){
@@ -9062,6 +9064,29 @@ async function recognizePlan(img){
       source:"detected",connects:[rooms[ra].name,rooms[rb].name],
       _ra:ra,_rb:rb},"detected"));
   });
+  /* 实线墙否决（硬规则）：门洞必须有墙体缺口证据。候选段内深色
+     墙掩膜连续覆盖过半 = 粗实线墙，弧线证据不得推翻，直接否决。
+     门扇/弧线是细浅线，不进深色墙掩膜，不影响真门。 */
+  function wallSolidFrac(axis,atPx,aPx,bPx){
+    var hit=0,n=0;
+    for(var t=aPx+2;t<bPx-2;t+=2){
+      var on=false;
+      for(var o=-4;o<=4;o++){
+        var xx=axis==="v"?atPx+o:t,yy=axis==="v"?t:atPx+o;
+        if(xx>=0&&xx<cw&&yy>=0&&yy<ch&&maskWall[yy*cw+xx]){on=true;break}
+      }
+      n++;if(on)hit++;
+    }
+    return n?hit/n:0;
+  }
+  var solidVetoed=0;
+  doorCands=doorCands.filter(function(o){
+    var frac=wallSolidFrac(o.axis,Math.round(o.at*pxPerM),
+      Math.round(o.a*pxPerM),Math.round(o.b*pxPerM));
+    o.evidence.solidWall=Math.round(frac*100)/100;
+    if(frac>.78&&o.kind!=="balconyDoor"&&o.kind!=="slide"){solidVetoed++;return false}
+    return true;
+  });
   /* 去重：同墙同位置重叠过半的候选只留置信度高者（不删环路门） */
   doorCands.sort(function(a,b){return b.conf-a.conf});
   var pairSeen={};
@@ -9191,8 +9216,8 @@ async function recognizePlan(img){
     if(["corridor"].indexOf(r.type)>=0)return;
     var have=openings.filter(function(o){return isWinKind(o.kind)&&o.connects[0]===r.name}).length;
     if(have>=3)return;
-    var gaps=extGaps(r,.5,2.9).filter(function(g){
-        return !overlapsExisting(g)&&(g.blue>=.15||g.par>=.35||g.len>=.75)})
+    var gaps=extGaps(r,.45,2.9).filter(function(g){
+        return !overlapsExisting(g)&&(g.blue>=.08||g.par>=.3||g.len>=.7)})
       .sort(function(p,q){
         return (q.blue*2+q.par+q.len*.2)-(p.blue*2+p.par+p.len*.2)});
     gaps.slice(0,3-have).forEach(function(g){
@@ -9206,23 +9231,20 @@ async function recognizePlan(img){
     });
   });
   /* 无窗的卧室/客厅/厨房推断一扇窗（标低置信度）：优先最长外墙边居中 */
+  /* 无窗房间只在外墙有实证缺口（浅蓝/平行线/缺口）时标黄补窗，
+     不许在无证据的实线墙上开假窗（次卧1东墙假窗教训） */
   rooms.forEach(function(r){
     var hasWin=openings.some(function(o){return isWinKind(o.kind)&&o.connects[0]===r.name});
-    if(hasWin||["bedroom","living","balcony"].indexOf(r.type)<0)return;
-    var onEast=Math.abs(r.x1-planW)<.6,onSouth=Math.abs(r.y1-planH)<.6;
-    if(onEast)openings.push(normalizeOpening({id:"O"+(++oid),kind:"win",axis:"v",at:r.x1,
-      a:r.y0+(r.y1-r.y0)*.3,b:r.y0+(r.y1-r.y0)*.7,conf:.4,evidence:{},source:"inferred",connects:[r.name,"室外"]},"inferred"));
-    else if(onSouth)openings.push(normalizeOpening({id:"O"+(++oid),kind:"win",axis:"h",at:r.y1,
-      a:r.x0+(r.x1-r.x0)*.3,b:r.x0+(r.x1-r.x0)*.7,conf:.4,evidence:{},source:"inferred",connects:[r.name,"室外"]},"inferred"));
-    else if(r.x0<.12)openings.push(normalizeOpening({id:"O"+(++oid),kind:"win",axis:"v",at:r.x0,
-      a:r.y0+(r.y1-r.y0)*.3,b:r.y0+(r.y1-r.y0)*.7,conf:.4,evidence:{},source:"inferred",connects:[r.name,"室外"]},"inferred"));
-    else if(r.type!=="living"&&r._ext&&r._ext.length){
-      var e=r._ext.slice().sort(function(p,q){return (q.to-q.from)-(p.to-p.from)})[0];
-      var from=e.from/pxPerM,to=e.to/pxPerM,mid=(from+to)/2,half=Math.min(.75,(to-from)*.22);
-      openings.push(normalizeOpening({id:"O"+(++oid),kind:"win",axis:e.axis,at:e.at/pxPerM,
-        a:mid-half,b:mid+half,conf:.35,evidence:{},source:"inferred",
-        connects:[r.name,"室外"]},"inferred"));
-    }
+    if(hasWin||["bedroom","living","balcony","kitchen","bath"].indexOf(r.type)<0)return;
+    var gaps=extGaps(r,.45,2.9).filter(function(g){
+        return !overlapsExisting(g)&&(g.blue>=.08||g.par>=.3||g.len>=.7)})
+      .sort(function(p,q){return (q.blue*2+q.par)-(p.blue*2+p.par)});
+    if(!gaps.length)return;
+    var g=gaps[0];
+    openings.push(normalizeOpening({id:"O"+(++oid),kind:"win",axis:g.axis,at:g.at,
+      a:g.a,b:g.b,conf:.45,evidence:{gap:.5,blue:Math.round(g.blue*100)/100,
+      parallel:Math.round(g.par*100)/100},source:"inferred",
+      connects:[r.name,"室外"]},"inferred"));
   });
   /* 入户门：先在过道/玄关/客厅的外墙（含凹口墙）找约 0.9m 缺口，
      找不到才推断一扇标低置信度 */
@@ -9230,8 +9252,12 @@ async function recognizePlan(img){
     var entryCands=[];
     rooms.filter(function(r){return ["corridor","living","dining"].indexOf(r.type)>=0})
       .forEach(function(r){
-        extGaps(r,.5,1.8).forEach(function(g){
-          if(!overlapsExisting(g))entryCands.push({r:r,g:g,score:Math.abs(g.len-.95)});
+        extGaps(r,.3,1.8).forEach(function(g){
+          if(overlapsExisting(g))return;
+          if(wallSolidFrac(g.axis,Math.round(g.at*pxPerM),
+            Math.round(g.a*pxPerM),Math.round(g.b*pxPerM))>.78)return;
+          entryCands.push({r:r,g:g,score:Math.abs(g.len-.8)
+            +(r.type==="corridor"?0:.35)+(g.blue>=.1?.5:0)});
         });
       });
     entryCands.sort(function(p,q){return p.score-q.score});
@@ -9283,6 +9309,7 @@ async function recognizePlan(img){
   var checkN=openings.filter(function(o){return o.status==="check"}).length;
   if(inferred)warnings.push(inferred+" 处门窗为推断占位（未检出明确符号，已标黄），请在编辑器核对或删除");
   if(checkN)warnings.push(checkN+" 处洞口置信度低，已进待核对清单，可逐条确认或改类型（含空门洞）");
+  if(solidVetoed)warnings.push(solidVetoed+" 处候选门洞因墙体实线连续被否决（粗实线墙不开门洞）");
   if(missingDoorPairs.length)warnings.push("相邻但未检出门的空间："
     +missingDoorPairs.slice(0,4).join("、")+"，如确有门请在编辑器添加");
   if(rooms.some(function(r){return r.conf<.65}))warnings.push("部分房间分割置信度低，可能需要合并/拆分");
