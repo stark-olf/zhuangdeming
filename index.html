@@ -878,12 +878,13 @@ table.bill .sub{color:var(--muted);font-size:12.5px}
           <div class="pano-note" id="panoNote"></div>
           <div class="pano-compass" id="panoCompass"></div>
           <div id="panoCheck"></div>
-          <div class="drag-hint" id="panoHint">← 拖动转满 360° · 点圆点看材料 →</div>
+          <div class="drag-hint" id="panoHint">← 拖动环视 · 点地面走过去 · 陀螺仪转头看 →</div>
           <div class="mat-pop" id="panoPop"></div>
           <div id="panoMiniWrap"><svg id="panoMini" viewBox="-0.35 -0.45 9.25 12.1" role="img" aria-label="小地图：当前房间与朝向"></svg><small id="panoMiniCap"></small></div>
           <div class="pano-ctl">
             <button id="panoRefBtn">效果参考</button>
             <button id="panoCheckBtn">几何校验清单</button>
+            <button id="panoGyroBtn">陀螺仪环视</button>
             <button id="panoResetBtn">回正视角</button>
             <button id="panoZoomOut" aria-label="缩小">－</button>
             <button id="panoZoomIn" aria-label="放大">＋</button>
@@ -4026,20 +4027,42 @@ function floorNormal(){return normalFromHeight(256,512,function(g){
 },2.2,1/.75,1/1.5)}
 
 /* ---------- 基础几何件 ---------- */
+function scaleUV(geo,su,sv){
+  var uv=geo.attributes.uv;if(!uv)return geo;
+  for(var i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*su,uv.getY(i)*sv);
+  return geo;
+}
 function box(x0,y0,x1,y1,h0,h1,mat,parent){
-  var m=new THREE.Mesh(new THREE.BoxGeometry(Math.max(.01,Math.abs(x1-x0)),Math.max(.01,h1-h0),Math.max(.01,Math.abs(y1-y0))),mat);
+  var bw=Math.max(.01,Math.abs(x1-x0)),bh=Math.max(.01,h1-h0),bd=Math.max(.01,Math.abs(y1-y0));
+  var geo=new THREE.BoxGeometry(bw,bh,bd);
+  if(mat&&mat.userData&&mat.userData.uvS){
+    /* BoxGeometry 六面顺序 +x,-x,+y,-y,+z,-z，每面4顶点：UV按该面真实尺寸(米)缩放，
+       同一材质在任何大小几何上纹理密度一致 */
+    var us=mat.userData.uvS,uv=geo.attributes.uv;
+    var fd=[[bd,bh],[bd,bh],[bw,bd],[bw,bd],[bw,bh],[bw,bh]];
+    for(var f=0;f<6;f++)for(var v=0;v<4;v++){
+      var i=f*4+v;uv.setXY(i,uv.getX(i)*fd[f][0]*us[0],uv.getY(i)*fd[f][1]*us[1]);
+    }
+  }
+  var m=new THREE.Mesh(geo,mat);
   m.position.set((x0+x1)/2-CX,(h0+h1)/2,(y0+y1)/2-CZ);
   m.castShadow=true;m.receiveShadow=true;
   (parent||scene).add(m);return m;
 }
 function cyl(cx,cy,r,h0,h1,mat,parent,seg){
-  var m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h1-h0,seg||20),mat);
+  var geo=new THREE.CylinderGeometry(r,r,h1-h0,seg||20);
+  if(mat&&mat.userData&&mat.userData.uvS)
+    scaleUV(geo,2*Math.PI*r*mat.userData.uvS[0],(h1-h0)*mat.userData.uvS[1]);
+  var m=new THREE.Mesh(geo,mat);
   m.position.copy(V3(cx,cy,(h0+h1)/2));
   m.castShadow=true;m.receiveShadow=true;
   (parent||scene).add(m);return m;
 }
 function sph(cx,cy,h,r,mat,sy){
-  var m=new THREE.Mesh(new THREE.SphereGeometry(r,18,14),mat);
+  var geo=new THREE.SphereGeometry(r,18,14);
+  if(mat&&mat.userData&&mat.userData.uvS)
+    scaleUV(geo,2*Math.PI*r*mat.userData.uvS[0],Math.PI*r*mat.userData.uvS[1]);
+  var m=new THREE.Mesh(geo,mat);
   m.position.copy(V3(cx,cy,h));m.scale.y=sy||1;
   m.castShadow=true;scene.add(m);return m;
 }
@@ -4057,6 +4080,8 @@ function rbox(x0,y0,x1,y1,h0,h1,r,mat,parent){
   var geo=new THREE.ExtrudeGeometry(shape,{depth:Math.max(.01,h-2*bev),bevelEnabled:true,
     bevelThickness:bev,bevelSize:bev*.85,bevelSegments:2,curveSegments:5});
   geo.translate(0,0,-(h-2*bev)/2);geo.rotateX(-Math.PI/2);
+  /* ExtrudeGeometry UV 本就是米制（形状坐标/轮廓距离），乘 uvS 与 box 对齐密度 */
+  if(mat&&mat.userData&&mat.userData.uvS)scaleUV(geo,mat.userData.uvS[0],mat.userData.uvS[1]);
   var m=new THREE.Mesh(geo,mat);
   m.position.set((x0+x1)/2-CX,(h0+h1)/2,(y0+y1)/2-CZ);
   m.castShadow=true;m.receiveShadow=true;
@@ -4259,6 +4284,12 @@ function buildDoors3D(){
 /* ---------- 家具组合体 ---------- */
 function cabinetRun(x0,y0,x1,y1,h,face){ /* face: 'e'柜门朝东 's'朝南 'w'朝西 'n'朝北 */
   box(x0,y0,x1,y1,0,h,MAT.cabinet);
+  /* 踢脚内收阴影 + 柜顶收口线 */
+  if(face==="e")box(x1-.05,y0+.02,x1+.004,y1-.02,0,.09,MAT.dark);
+  if(face==="w")box(x0-.004,y0+.02,x0+.05,y1-.02,0,.09,MAT.dark);
+  if(face==="s")box(x0+.02,y1-.05,x1-.02,y1+.004,0,.09,MAT.dark);
+  if(face==="n")box(x0+.02,y0-.004,x1-.02,y0+.05,0,.09,MAT.dark);
+  box(x0-.006,y0-.006,x1+.006,y1+.006,h-.025,h,MAT.cabinetDoor);
   var horiz=(x1-x0)>(y1-y0),len=horiz?(x1-x0):(y1-y0),n=Math.max(1,Math.round(len/.55));
   for(var i=0;i<n;i++){
     var a=(horiz?x0:y0)+len*i/n,b=(horiz?x0:y0)+len*(i+1)/n;
@@ -4308,6 +4339,13 @@ function chair(cx,cy,dir){ /* dir: 椅背所在方向 n/s/e/w，靠背微倾带�
   if(dir==="s"){back=rbox(cx-.21,cy+.17,cx+.21,cy+.25,.48,.96,.045,MAT.fabric2);back.rotation.x=-.1}
   if(dir==="w"){back=rbox(cx-.25,cy-.21,cx-.17,cy+.21,.48,.96,.045,MAT.fabric2);back.rotation.z=-.1}
   if(dir==="e"){back=rbox(cx+.17,cy-.21,cx+.25,cy+.21,.48,.96,.045,MAT.fabric2);back.rotation.z=.1}
+  /* 靠背横向绗缝两道 */
+  [.66,.82].forEach(function(hz){
+    if(dir==="n")box(cx-.17,cy-.175,cx+.17,cy-.16,hz,hz+.014,MAT.fabric);
+    if(dir==="s")box(cx-.17,cy+.16,cx+.17,cy+.175,hz,hz+.014,MAT.fabric);
+    if(dir==="w")box(cx-.175,cy-.17,cx-.16,cy+.17,hz,hz+.014,MAT.fabric);
+    if(dir==="e")box(cx+.16,cy-.17,cx+.175,cy+.17,hz,hz+.014,MAT.fabric);
+  });
 }
 function sofa(x0,y0,x1,y1){ /* 靠北墙，面朝南 */
   rbox(x0,y0+.18,x1,y1,.14,.46,.07,MAT.fabric);
@@ -4328,6 +4366,13 @@ function sofa(x0,y0,x1,y1){ /* 靠北墙，面朝南 */
       i===1?MAT.accent:(i===2?MAT.leather:MAT.rug));
     pil.rotation.x=-.2;pil.rotation.z=p[2]; /* 抱枕斜靠褶皱感 */
   });
+  /* 靠垫拉扣 + 扶手滚边 + 底座内收阴影缝，近看不再是光滑方块 */
+  for(var bi=0;bi<n;bi++)for(var bj=0;bj<2;bj++){
+    var btn=sph(x0+.28+bi*w+w*(bj?.68:.32),y0+.315,.74,.016,MAT.dark,.45);btn.scale.z=.45;
+  }
+  box(x0+.02,y0+.02,x0+.24,y1-.02,.685,.7,MAT.fabric2);
+  box(x1-.24,y0+.02,x1-.02,y1-.02,.685,.7,MAT.fabric2);
+  box(x0+.05,y0+.2,x1-.05,y1-.03,.1,.145,MAT.dark);
   var throwM=rbox(x0+.3,y1-.38,x0+1.1,y1-.02,.56,.63,.03,MAT.accent); /* 搭毯 */
   rbox(x0+.3,y1-.06,x0+1.1,y1-.015,.3,.6,.02,MAT.accent); /* 搭毯垂边 */
   [[x0+.06,y0+.06],[x1-.06,y0+.06],[x0+.06,y1-.06],[x1-.06,y1-.06]].forEach(function(p){
@@ -4336,6 +4381,7 @@ function sofa(x0,y0,x1,y1){ /* 靠北墙，面朝南 */
 }
 function bed(x0,y0,x1,y1,head){ /* head: n/s/w 床头方向；床单/被子/枕头分层 */
   rbox(x0,y0,x1,y1,.12,.34,.05,MAT.wood);
+  box(x0+.04,y0+.04,x1-.04,y1-.04,.05,.125,MAT.dark); /* 床架底座阴影缝 */
   rbox(x0+.04,y0+.04,x1-.04,y1-.04,.32,.52,.07,MAT.bedding); /* 床垫+床单 */
   function pillows(px0,py0,px1,py1,vert){
     if(vert){
@@ -4362,6 +4408,26 @@ function bed(x0,y0,x1,y1,head){ /* head: n/s/w 床头方向；床单/被子/枕�
     rbox(x0-.03,y0+.02,x1-.42,y1-.02,.48,.62,.06,MAT.duvet);
     rbox(x1-.72,y0+.02,x1-.42,y1-.02,.6,.66,.03,MAT.bedding);
     pillows(x1-.56,y0+.14,x1-.18,y1-.14,true);}
+  /* 床头竖条绗缝：沿床头宽度均布细凹槽 */
+  var hw=(head==="w"||head==="e")?(y1-y0):(x1-x0),hn=Math.max(3,Math.round(hw/.28));
+  for(var hi=1;hi<hn;hi++){
+    var ht=hi/hn;
+    if(head==="n")box(x0+hw*ht-.008,y0+.155,x0+hw*ht+.008,y0+.17,.2,1.0,MAT.fabric2);
+    if(head==="s")box(x0+hw*ht-.008,y1-.17,x0+hw*ht+.008,y1-.155,.2,1.0,MAT.fabric2);
+    if(head==="w")box(x0+.155,y0+hw*ht-.008,x0+.17,y0+hw*ht+.008,.2,1.0,MAT.fabric2);
+    if(head==="e")box(x1-.17,y0+hw*ht-.008,x1-.155,y0+hw*ht+.008,.2,1.0,MAT.fabric2);
+  }
+  /* 被面褶皱脊：三条微起伏横脊打破光滑平面 */
+  for(var wi=0;wi<3;wi++){
+    var wt=.38+wi*.2;
+    if(head==="n"||head==="s"){
+      var wy=head==="n"?y0+(y1-y0)*wt:y1-(y1-y0)*wt;
+      rbox(x0+.1,wy-.035,x1-.1,wy+.035,.615,.645,.03,MAT.duvet);
+    }else{
+      var wx=head==="w"?x0+(x1-x0)*wt:x1-(x1-x0)*wt;
+      rbox(wx-.035,y0+.1,wx+.035,y1-.1,.615,.645,.03,MAT.duvet);
+    }
+  }
 }
 function desk(x0,y0,x1,y1){
   box(x0,y0,x1,y1,.72,.76,MAT.wood);
@@ -4843,6 +4909,116 @@ function buildFurniture(){
   glowSprite(1.9,9.6,2.12,1.3);glowSprite(7.7,2.6,2.15,.85);
   buildPhotoDetails(false);
 }
+/* ---------- CC0 PBR 材质懒加载（自托管 assets/tex/，失败回退程序纹理） ----------
+   首屏不加载：进第 4 步初始化 3D 后异步拉取（6 套约 1.24MB + 环境图 42KB），
+   到达后热替换材质贴图。贴图以 SVG 包裹内嵌 JPEG（推送通道只收 UTF-8 文本，
+   二进制 JPG 无法入库；浏览器按图片解码，效果等同）。albedo sRGB，normal/rough/ao 线性；几何 UV 已米制，
+   贴图 repeat 按「覆盖米数」换算，与程序纹理阶段密度一致。许可见仓库说明。 */
+var pbrCache=null,pbrLoading=false;
+var PBR_SETS={
+  tile:{cover:4.8},   /* 8x8 水磨石砖，一张 4.8m = 单砖 60cm 通铺 */
+  wood:{cover:1.7,ao:1}, /* 长板木地板，官方覆盖 1.7m */
+  wall:{cover:2.5},fabric:{cover:.8,ao:1},stone:{cover:1.5},leather:{cover:.45,ao:1}
+};
+function loadPBRAssets(){
+  if(pbrCache||pbrLoading||!renderer)return;
+  pbrLoading=true;
+  var loader=new THREE.TextureLoader();
+  var maxAniso=renderer.capabilities.getMaxAnisotropy();
+  function loadTex(url,srgb){
+    return new Promise(function(res){
+      loader.load(url,function(t){
+        t.wrapS=t.wrapT=THREE.RepeatWrapping;
+        t.anisotropy=Math.min(8,maxAniso);
+        if(srgb)t.colorSpace=THREE.SRGBColorSpace;
+        res(t);
+      },undefined,function(){res(null)});
+    });
+  }
+  var jobs=Object.keys(PBR_SETS).map(function(name){
+    var cfg=PBR_SETS[name];
+    return Promise.all([
+      loadTex("assets/tex/"+name+"-albedo.svg",true),
+      loadTex("assets/tex/"+name+"-normal.svg",false),
+      loadTex("assets/tex/"+name+"-rough.svg",false),
+      cfg.ao?loadTex("assets/tex/"+name+"-ao.svg",false):Promise.resolve(null)
+    ]).then(function(maps){
+      return {name:name,cover:cfg.cover,albedo:maps[0],normal:maps[1],rough:maps[2],ao:maps[3]};
+    });
+  });
+  jobs.push(loadTex("assets/tex/env-indoor.svg",true).then(function(t){
+    return {name:"env",albedo:t};
+  }));
+  Promise.all(jobs).then(function(list){
+    pbrCache={};
+    list.forEach(function(x){pbrCache[x.name]=x});
+    pbrLoading=false;
+    applyPBR();
+  }).catch(function(){pbrLoading=false});
+}
+function applyPBRSet(mat,set,tintHex,tintMix){
+  if(!mat||!set||!set.albedo)return;
+  /* 几何 UV = 米 * uvS（程序纹理密度）；贴图 repeat 换算到真实覆盖米数 */
+  var us=(mat.userData&&mat.userData.uvS)?mat.userData.uvS:[1,1];
+  var rx=1/(set.cover*us[0]),ry=1/(set.cover*us[1]);
+  [set.albedo,set.normal,set.rough,set.ao].forEach(function(t){
+    if(t){t.repeat.set(rx,ry);t.needsUpdate=true}
+  });
+  mat.map=set.albedo;
+  if(set.normal){mat.normalMap=set.normal;mat.normalScale=new THREE.Vector2(.75,.75)}
+  if(set.rough){mat.roughnessMap=set.rough;mat.roughness=1}
+  if(set.ao){set.ao.channel=0;mat.aoMap=set.ao;mat.aoMapIntensity=.75}
+  if(tintHex!=null){
+    mat.color.setHex(tintHex).lerp(new THREE.Color(0xffffff),tintMix==null?.55:tintMix);
+  }
+  mat.needsUpdate=true;
+}
+function applyPBRFloor(){
+  if(!pbrCache||!floorMat)return;
+  var s=STYLES[state.style];
+  var set=s.floorType==="wood"?pbrCache.wood:pbrCache.tile;
+  if(!set||!set.albedo)return;
+  /* 地面几何 UV 是米：repeat=1/覆盖米数 */
+  var cover=s.floorType==="wood"?1.7:4.8;
+  /* 克隆贴图：地面 repeat 与家具木作不同，共用同一 Texture 会互相覆盖 repeat */
+  function cl(t){if(!t)return null;var c=t.clone();c.repeat.set(1/cover,1/cover);c.needsUpdate=true;return c}
+  floorMat.map=cl(set.albedo);
+  if(set.normal){floorMat.normalMap=cl(set.normal);floorMat.normalScale=new THREE.Vector2(.7,.7)}
+  if(set.rough){floorMat.roughnessMap=cl(set.rough);floorMat.roughness=1}
+  if(set.ao){floorMat.aoMap=cl(set.ao);floorMat.aoMap.channel=0;floorMat.aoMapIntensity=.7}
+  floorMat.color.set(s.floorBase).lerp(new THREE.Color(0xffffff),s.floorType==="wood"?.35:.62);
+  floorMat.needsUpdate=true;
+}
+function applyPBR(){
+  if(!pbrCache||!scene)return;
+  var s=STYLES[state.style];
+  applyPBRSet(MAT.wall,pbrCache.wall,s.wall,.25);
+  if(MAT.wall.normalScale)MAT.wall.normalScale.set(.35,.35);
+  applyPBRSet(MAT.wood,pbrCache.wood,s.wood,.45);
+  applyPBRSet(MAT.door,pbrCache.wood,s.door,.45);
+  applyPBRSet(MAT.doorPanel,pbrCache.wood,s.door,.3);
+  applyPBRSet(MAT.trimWood,pbrCache.wood,0xb57e46,.4);
+  applyPBRSet(MAT.deck,pbrCache.wood,0x9a6b42,.35);
+  applyPBRSet(MAT.fabric,pbrCache.fabric,s.fabric,.5);
+  applyPBRSet(MAT.fabric2,pbrCache.fabric,s.light,.5);
+  applyPBRSet(MAT.bedding,pbrCache.fabric,0xf6f3ec,.6);
+  applyPBRSet(MAT.pillow,pbrCache.fabric,0xfcfaf5,.6);
+  applyPBRSet(MAT.accent,pbrCache.fabric,STYLE_DESIGN[state.style].accent,.45);
+  applyPBRSet(MAT.leather,pbrCache.leather,STYLE_DESIGN[state.style].accent,.35);
+  applyPBRSet(MAT.stone,pbrCache.stone,0xffffff,0);
+  applyPBRFloor();
+  /* 真实室内环境图替代程序假环境：PMREM 预过滤喂 IBL，反射/暗部层次真实化 */
+  if(pbrCache.env&&pbrCache.env.albedo){
+    try{
+      var pmrem=new THREE.PMREMGenerator(renderer);
+      var et=pbrCache.env.albedo.clone();
+      et.mapping=THREE.EquirectangularReflectionMapping;
+      et.colorSpace=THREE.SRGBColorSpace;et.needsUpdate=true;
+      scene.environment=pmrem.fromEquirectangular(et).texture;
+    }catch(e){/* 保留程序环境图兜底 */}
+  }
+  requestRender();refreshShadow();
+}
 function applyStyle3D(s){
   if(!scene)return;
   requestRender();
@@ -4854,7 +5030,10 @@ function applyStyle3D(s){
   MAT.accent.color.setHex(STYLE_DESIGN[state.style].accent);
   if(MAT.highlight)MAT.highlight.color.setHex(STYLE_DESIGN[state.style].accent);
   refreshShadow();
-  if(floorMat){floorMat.map.dispose();floorMat.map=makeFloorTexture(s);floorMat.needsUpdate=true}
+  if(floorMat){
+    if(pbrCache)applyPBR();
+    else{floorMat.map.dispose();floorMat.map=makeFloorTexture(s);floorMat.needsUpdate=true}
+  }
   MAT.leather.color.setHex(STYLE_DESIGN[state.style].accent);MAT.doorPanel.color.setHex(s.door).multiplyScalar(.8);
 }
 var skyDome=null,buildingMats=[];
@@ -4874,7 +5053,7 @@ function setNight(night){
   sun.intensity=night?.2:(doll?2.7:3.9);
   sun.color.setHex(night?0xa9c2e4:0xffeeda);
   fillLight.intensity=night?.04:.34;
-  nightLights.forEach(function(l){l.intensity=(night?7:.7)*(l.userData.k||1)});
+  nightLights.forEach(function(l){l.intensity=(night?5.5:.5)*(l.userData.k||1)});
   if(bulbMat)bulbMat.emissiveIntensity=night?3.2:.85;
   glowSprites.forEach(function(sp){sp.visible=night||state.mode==="pano";sp.material.opacity=night?.48:.14});
   MAT.glass.opacity=night?.34:.26;
@@ -5003,18 +5182,19 @@ function initGeoOnce(){
     cam.target=new THREE.Vector3(.1,.45,.3);
     cam.pos=V3(CAM_STATIONS[state.station].pos[0],CAM_STATIONS[state.station].pos[1],CAM_STATIONS[state.station].eye);
     function std(c,r,map){return new THREE.MeshStandardMaterial({color:c,roughness:r==null?.85:r,metalness:0,map:map||null})}
+    function phys(c,r,map,cc){return new THREE.MeshPhysicalMaterial({color:c,roughness:r==null?.85:r,metalness:0,map:map||null,clearcoat:cc||0,clearcoatRoughness:.35})}
     var s=STYLES[state.style],weave=weaveTex(),woodT=woodTex(),wallT=wallTex();
     bulbMat=new THREE.MeshStandardMaterial({color:0xfff6e0,emissive:0xffc98a,emissiveIntensity:.85,roughness:.35});
     MAT={
-      wall:std(s.wall,.94,wallT),cabinet:std(s.cabinet,.42),cabinetDoor:std(s.cabinet,.36),
-      wood:std(s.wood,.46,woodT),fabric:std(s.fabric,.97,weave),fabric2:std(s.light,.97,weave),
-      rug:std(s.rug,1,rugTex()),white:std(0xf7f5f0,.24),dark:std(0x1d1e20,.46),
+      wall:std(s.wall,.94,wallT),cabinet:std(s.cabinet,.42),cabinetDoor:phys(s.cabinet,.36,null,.3),
+      wood:phys(s.wood,.46,woodT,.28),fabric:std(s.fabric,.97,weave),fabric2:std(s.light,.97,weave),
+      rug:std(s.rug,1,rugTex()),white:phys(0xf7f5f0,.24,null,.55),dark:std(0x1d1e20,.46),
       steel:new THREE.MeshStandardMaterial({color:0xc9ccce,roughness:.2,metalness:.92}),
       chrome:new THREE.MeshStandardMaterial({color:0xe8ecee,roughness:.08,metalness:1}),
       brass:new THREE.MeshStandardMaterial({color:0xd2a964,roughness:.26,metalness:.92}),
       door:std(s.door,.5,woodT),doorPanel:std(0x000000,.55,woodT),doorTrim:std(0xece5d8,.55),
       entryDoor:std(0x33353a,.42),frame:std(0x3a3d40,.4),
-      stone:std(0xffffff,.16,stoneTex()),
+      stone:phys(0xffffff,.16,stoneTex(),.6),
       backsplash:std(0xe6edeb,.18,tileTex("#d3dedb","#9fb0aa",4,4)),
       bathTile:std(0xe2e8ec,.2,tileTex("#c9d4da","#93a5ae",4,6)),
       bedding:std(0xf6f3ec,.96,weave),duvet:std(s.fabric,.97,quiltTex()),pillow:std(0xfcfaf5,.95,weave),
@@ -5046,10 +5226,16 @@ function initGeoOnce(){
     MAT.plant.emissive=new THREE.Color(0x1d4a22);MAT.plant.emissiveIntensity=.34; /* 叶片透光 */
     MAT.plant2.emissive=new THREE.Color(0x2c5c2a);MAT.plant2.emissiveIntensity=.4;
     MAT.glass.fresnel=true; /* 玻璃菲涅尔由物理材质 clearcoat+环境反射承担 */
-    MAT.cabinetDoor.clearcoat=.3;MAT.cabinetDoor.clearcoatRoughness=.4;
-    MAT.white.clearcoat=.55;MAT.white.clearcoatRoughness=.22; /* 陶瓷釉面 */
-    MAT.stone.clearcoat=.6;MAT.stone.clearcoatRoughness=.18;
-    MAT.wood.clearcoat=.28;MAT.wood.clearcoatRoughness=.45;
+    /* 柜门/陶瓷/石材/木作已是 MeshPhysicalMaterial，清漆层真实生效（此前赋在 Standard 上空转） */
+    MAT.cabinetDoor.clearcoatRoughness=.4;MAT.white.clearcoatRoughness=.22;
+    MAT.stone.clearcoatRoughness=.18;MAT.wood.clearcoatRoughness=.45;
+    /* 米制 UV 密度：uvS=[每米U方向纹理重复数,每米V方向]，已含程序纹理自身 repeat。
+       同一材质贴在 0.4m 抽屉与 2.4m 衣柜上密度一致，不再被几何大小拉伸。 */
+    var UVS={wall:[1,1],wood:[.83,.83],door:[.83,.83],doorPanel:[.83,.83],trimWood:[.83,.83],
+      deck:[.83,.83],fabric:[5,5],fabric2:[5,5],bedding:[5,5],pillow:[5,5],accent:[5,5],
+      duvet:[2,2],leather:[3.3,3.3],stone:[1.25,1.25],backsplash:[2.5,2.5],bathTile:[2.5,2.5],
+      cabinet:[1.2,1.2],cabinetDoor:[1.2,1.2]};
+    Object.keys(UVS).forEach(function(k){if(MAT[k])MAT[k].userData.uvS=UVS[k]});
     /* 环境反射：程序生成的室内环境贴图经 PMREM 预过滤，金属/玻璃/地面/镜面才有真实反射层次 */
     try{
       var pmrem=new THREE.PMREMGenerator(renderer);
@@ -5067,7 +5253,7 @@ function initGeoOnce(){
         MAT[k].userData.envBase=MAT[k].envMapIntensity;
       }
     });
-    hemi=new THREE.HemisphereLight(0xeaf2f8,0x9a8a76,.62);scene.add(hemi);
+    hemi=new THREE.HemisphereLight(0xeaf2f8,0x9a8a76,.45);scene.add(hemi);
     /* 日光：进屋模式从东-东南高处入射，穿过阳台东窗与南窗在地面打出窗框光斑；
        娃娃屋模式切到西南上方做展示光（剖切面朝西南）。位置随模式切换，阴影随之刷新。 */
     sun=new THREE.DirectionalLight(0xffeeda,3.4);
@@ -5079,13 +5265,16 @@ function initGeoOnce(){
     sun.shadow.camera.near=2;sun.shadow.camera.far=64;
     sun.shadow.bias=-0.0002;sun.shadow.normalBias=.025;
     scene.add(sun);scene.add(sun.target);
-    fillLight=new THREE.DirectionalLight(0xdfe8f0,.34);
+    fillLight=new THREE.DirectionalLight(0xdfe8f0,.25);
     fillLight.position.set(-12,13,-9);scene.add(fillLight);
     /* 每间一盏暖光：白天作反弹光补暗部，夜晚是主光源，层次分明 */
-    (state.generic?ROOMS.map(function(r){return [(r.x0+r.x1)/2,(r.y0+r.y1)/2,2.3]})
-     :[[2.05,2.17,2.3],[5.45,1.95,2.35],[7.55,1.95,2.25],[1.2,5.1,2.25],[3.09,5.9,2.4],
-     [1.5,7.15,2.35],[5.5,5.45,2.25],[5.6,9.1,2.25],[1.9,9.6,2.25]]).forEach(function(p){
-      var pl=new THREE.PointLight(0xffd9a0,.7,6.5,2);
+    /* 点光源距离按房间尺度收紧（原 6.5m 无阴影穿墙照亮隔壁），衰减在本房内归零 */
+    (state.generic?ROOMS.map(function(r){return [(r.x0+r.x1)/2,(r.y0+r.y1)/2,2.3,
+        Math.max(2.6,Math.min(5,Math.hypot(r.x1-r.x0,r.y1-r.y0)*.62))]})
+     :[[2.05,2.17,2.3,3.6],[5.45,1.95,2.35,3.8],[7.55,1.95,2.25,2.8],[1.2,5.1,2.25,3],
+     [3.09,5.9,2.4,3.2],[1.5,7.15,2.35,2.7],[5.5,5.45,2.25,3.4],[5.6,9.1,2.25,3.6],
+     [1.9,9.6,2.25,3.4]]).forEach(function(p){
+      var pl=new THREE.PointLight(0xffd9a0,.5,p[3]||3.4,2);
       pl.position.copy(V3(p[0],p[1],p[2]));if(p[0]>7)pl.userData.k=.32;scene.add(pl);nightLights.push(pl);
     });
     var shape=new THREE.Shape();
@@ -5101,7 +5290,11 @@ function initGeoOnce(){
     if(state.generic){
       floorMesh=new THREE.Group();
       ROOMS.forEach(function(r){
-        var fm=new THREE.Mesh(new THREE.PlaneGeometry(r.x1-r.x0,r.y1-r.y0),floorMat);
+        var fgeo=new THREE.PlaneGeometry(r.x1-r.x0,r.y1-r.y0);
+        var fuv=fgeo.attributes.uv; /* UV=户型坐标(米)，与示例 ShapeGeometry 同密度且跨房间连续 */
+        for(var fi=0;fi<fuv.count;fi++)
+          fuv.setXY(fi,r.x0+fuv.getX(fi)*(r.x1-r.x0),r.y0+fuv.getY(fi)*(r.y1-r.y0));
+        var fm=new THREE.Mesh(fgeo,floorMat);
         fm.rotation.x=-Math.PI/2;
         fm.position.set((r.x0+r.x1)/2-CX,0,(r.y0+r.y1)/2-CZ);
         fm.receiveShadow=true;floorMesh.add(fm);
@@ -5129,6 +5322,7 @@ function initGeoOnce(){
     highlightGroup=new THREE.Group();scene.add(highlightGroup);
     buildPlatform();
     buildWalls("doll");buildDoors3D();buildFurniture();buildAO();
+    setTimeout(loadPBRAssets,60); /* PBR 材质+环境图懒加载，程序纹理先行兜底 */
     buildDollLabels();
     bindStageControls();
     resize3D();
@@ -5828,6 +6022,85 @@ function goPano(i){
   renderSeenPanel();
   requestRender();
 }
+/* ---------- 360° 走动 + 陀螺仪环视 ----------
+   走动：点地面走过去（机位在当前房间范围内钳制）+ WASD；给视差，沉浸感关键。
+   陀螺仪：DeviceOrientation 相对校准（开启瞬间朝向=当前朝向），与拖动叠加；
+   iOS 需用户点击授权，拒绝/不支持回退纯拖动。 */
+var gyro={on:false,cal:null,smT:0,smP:0};
+function stationBounds(){
+  var st=CAM_STATIONS[state.station],names=st.rooms||[st.name],b=null;
+  ROOMS.forEach(function(r){
+    if(names.indexOf(r.name)>=0||names.indexOf(r.id)>=0){
+      if(!b)b={x0:r.x0,y0:r.y0,x1:r.x1,y1:r.y1};
+      else{b.x0=Math.min(b.x0,r.x0);b.y0=Math.min(b.y0,r.y0);
+           b.x1=Math.max(b.x1,r.x1);b.y1=Math.max(b.y1,r.y1);}
+    }
+  });
+  if(!b)b={x0:st.panoPos[0]-1.2,y0:st.panoPos[1]-1.2,x1:st.panoPos[0]+1.2,y1:st.panoPos[1]+1.2};
+  var m=.32;
+  if(b.x1-b.x0<2*m+.2){var cx=(b.x0+b.x1)/2;b.x0=cx-.45;b.x1=cx+.45}
+  if(b.y1-b.y0<2*m+.2){var cy=(b.y0+b.y1)/2;b.y0=cy-.45;b.y1=cy+.45}
+  return{x0:b.x0+m,y0:b.y0+m,x1:b.x1-m,y1:b.y1-m};
+}
+function walkTo(px,py){
+  if(!cam.pos)return;
+  var b=stationBounds();
+  px=Math.max(b.x0,Math.min(b.x1,px));py=Math.max(b.y0,Math.min(b.y1,py));
+  var sx=cam.pos.x+CX,sy=cam.pos.z+CZ,dx=px-sx,dy=py-sy;
+  if(Math.hypot(dx,dy)<.18)return;
+  var t0=performance.now(),dur=Math.min(900,320+Math.hypot(dx,dy)*260);
+  (function step(now){
+    var k=Math.min(1,(now-t0)/dur),e=1-Math.pow(1-k,3);
+    cam.pos.x=sx+dx*e-CX;cam.pos.z=sy+dy*e-CZ;
+    requestRender();panoApply();
+    if(k<1)requestAnimationFrame(step);else renderSeenPanel();
+  })(t0);
+}
+function walkStep(fwd,strafe){
+  if(!cam.pos)return;
+  var px=cam.pos.x+CX+Math.cos(cam.theta)*fwd-Math.sin(cam.theta)*strafe;
+  var py=cam.pos.z+CZ+Math.sin(cam.theta)*fwd+Math.cos(cam.theta)*strafe;
+  walkTo(px,py);
+}
+function gyroHandler(e){
+  if(!gyro.on||state.mode!=="pano"||e.alpha==null)return;
+  if(!gyro.cal){
+    gyro.cal={a:e.alpha,b:e.beta||90,t:cam.theta,p:cam.pitch};
+    gyro.smT=cam.theta;gyro.smP=cam.pitch;return;
+  }
+  var da=e.alpha-gyro.cal.a;
+  while(da>180)da-=360;while(da<-180)da+=360;
+  /* alpha 增大=逆时针转头（朝向角减小）；beta 增大=抬头。相对校准后映射到机位朝向 */
+  var tT=gyro.cal.t-da*Math.PI/180;
+  var tP=Math.max(-1.15,Math.min(1.15,gyro.cal.p+((e.beta||90)-gyro.cal.b)*Math.PI/180*.85));
+  var dt=tT-gyro.smT;
+  while(dt>Math.PI)dt-=2*Math.PI;while(dt<-Math.PI)dt+=2*Math.PI;
+  gyro.smT+=dt*.35;gyro.smP+=(tP-gyro.smP)*.35; /* 平滑去抖 */
+  cam.theta=gyro.smT;cam.pitch=gyro.smP;
+  requestRender();panoApply();
+}
+function setGyro(on){
+  var btn=$("panoGyroBtn");
+  if(on){
+    var start=function(){
+      gyro.on=true;gyro.cal=null;
+      window.addEventListener("deviceorientation",gyroHandler);
+      if(btn){btn.className="on";btn.textContent="陀螺仪开"}
+      toast("陀螺仪环视已开：转动手机环视房间，拖动仍可微调，再点一次关闭");
+    };
+    if(typeof DeviceOrientationEvent!=="undefined"&&DeviceOrientationEvent.requestPermission){
+      DeviceOrientationEvent.requestPermission().then(function(r){
+        if(r==="granted")start();
+        else toast("陀螺仪权限被拒绝，继续用拖动环视");
+      }).catch(function(){toast("陀螺仪不可用，继续用拖动环视")});
+    }else if(typeof DeviceOrientationEvent!=="undefined")start();
+    else toast("此浏览器不支持陀螺仪，继续用拖动环视");
+  }else{
+    gyro.on=false;gyro.cal=null;
+    window.removeEventListener("deviceorientation",gyroHandler);
+    if(btn){btn.className="";btn.textContent="陀螺仪环视"}
+  }
+}
 function bindPanoControls(){
   var v=$("panoView"),pointers={},lastX=0,lastY=0,pinchD=0,moved=0,lastT=0;
   v.addEventListener("pointerdown",function(e){
@@ -5860,8 +6133,23 @@ function bindPanoControls(){
     requestRender();panoApply();
     if(moved>8){pano.dragged=true;$("panoHint").className="drag-hint hide"}
   });
+  var downT=0,downX=0,downY=0;
+  v.addEventListener("pointerdown",function(e){downT=performance.now();downX=e.clientX;downY=e.clientY});
   function end(e){
     var wasDrag=pointers[e.pointerId]&&moved>8;
+    if(!wasDrag&&!pano.ref&&state.mode==="pano"&&camera&&cam.pos
+       &&performance.now()-downT<420&&Math.hypot(e.clientX-downX,e.clientY-downY)<8
+       &&!e.target.closest("button")){
+      /* 点地面走过去：屏幕点射线与 y=0 地面求交，钳制在本房间内 */
+      var r=v.getBoundingClientRect();
+      var ndc=new THREE.Vector2(((e.clientX-r.left)/r.width)*2-1,-((e.clientY-r.top)/r.height)*2+1);
+      var rc=new THREE.Raycaster();rc.setFromCamera(ndc,camera);
+      var o=rc.ray.origin,d=rc.ray.direction;
+      if(d.y<-.08){
+        var t=-o.y/d.y;
+        if(t>0&&t<14)walkTo(o.x+d.x*t+CX,o.z+d.z*t+CZ);
+      }
+    }
     delete pointers[e.pointerId];
     if(wasDrag&&!pano.ref&&(Math.abs(pano.vx)>.6||Math.abs(pano.vy)>.6)){
       var step=function(){
@@ -5887,8 +6175,10 @@ function bindPanoControls(){
   });
   $("panoZoomIn").addEventListener("click",function(){panoZoom(1/1.3)});
   $("panoZoomOut").addEventListener("click",function(){panoZoom(1.3)});
+  $("panoGyroBtn").addEventListener("click",function(){setGyro(!gyro.on)});
   $("panoResetBtn").addEventListener("click",function(){
     var st=CAM_STATIONS[state.station];
+    cam.pos=V3(st.panoPos[0],st.panoPos[1],st.eye);gyro.cal=null;
     cam.theta=Math.atan2(st.panoLook[1]-st.panoPos[1],st.panoLook[0]-st.panoPos[0]);
     cam.pitch=st.id==="bath"?-0.2:-0.14;
     if(camera){camera.fov=PANO_FOV;camera.updateProjectionMatrix()}
@@ -5914,7 +6204,12 @@ document.addEventListener("keydown",function(e){
   if(state.view!==4||state.mode!=="pano")return;
   if(e.target&&/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
   var step=Math.PI/12;
-  if(e.key==="ArrowRight")cam.theta+=step;
+  var lk=e.key.toLowerCase();
+  if(lk==="w")walkStep(.42,0);
+  else if(lk==="s")walkStep(-.42,0);
+  else if(lk==="a")walkStep(0,-.42);
+  else if(lk==="d")walkStep(0,.42);
+  else if(e.key==="ArrowRight")cam.theta+=step;
   else if(e.key==="ArrowLeft")cam.theta-=step;
   else if(e.key==="ArrowUp")cam.pitch=Math.min(1.15,cam.pitch+.15);
   else if(e.key==="ArrowDown")cam.pitch=Math.max(-1.15,cam.pitch-.15);
@@ -6570,6 +6865,7 @@ function initPost(){
     "varying vec2 vUv;",
     "uniform sampler2D tColor;uniform sampler2D tBloom1;uniform sampler2D tBloom2;uniform sampler2D tDepth;",
     "uniform vec2 uRes;uniform float uTime;uniform float uExposure;uniform float uFocus;",
+    "uniform float uGrain;uniform float uVig;",
     "uniform float uNear;uniform float uFar;uniform float uDof;uniform float uBloom;uniform float uNight;",
     "float luma(vec3 c){return dot(c,vec3(0.2126,0.7152,0.0722));}",
     "vec3 aces(vec3 x){return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0);}",
@@ -6596,9 +6892,9 @@ function initPost(){
     " float lU=luma(texture2D(tColor,uv+vec2(0.0,px.y)).rgb);",
     " float lD=luma(texture2D(tColor,uv-vec2(0.0,px.y)).rgb);",
     " float edge=max(max(abs(lC-lL),abs(lC-lR)),max(abs(lC-lU),abs(lC-lD)));",
-    " if(edge>0.045){vec3 blur=(texture2D(tColor,uv-vec2(px.x,0.0)).rgb+texture2D(tColor,uv+vec2(px.x,0.0)).rgb",
+    " if(edge>0.06){vec3 blur=(texture2D(tColor,uv-vec2(px.x,0.0)).rgb+texture2D(tColor,uv+vec2(px.x,0.0)).rgb",
     "   +texture2D(tColor,uv+vec2(0.0,px.y)).rgb+texture2D(tColor,uv-vec2(0.0,px.y)).rgb)*0.25;",
-    "  col=mix(col,blur,clamp(edge*2.4,0.0,0.62));}",
+    "  col=mix(col,blur,clamp(edge*1.5,0.0,0.34));}",
     " vec3 bloom=texture2D(tBloom1,uv).rgb*0.62+texture2D(tBloom2,uv).rgb*0.85;",
     " col+=bloom*uBloom;",
     " col*=uExposure;",
@@ -6610,16 +6906,16 @@ function initPost(){
     " col+=vec3(-0.010,0.002,0.020)*(1.0-smoothstep(0.0,0.42,l))*(0.55+0.45*uNight);",
     " col=col*0.985+0.008;",
     " float vig=smoothstep(1.28,0.42,length(uv-vec2(0.5,0.46))*1.42);",
-    " col*=mix(0.72,1.0,vig);",
+    " col*=mix(uVig,1.0,vig);",
     " float grain=fract(sin(dot(uv*uRes+uTime*60.0,vec2(12.9898,78.233)))*43758.5453);",
-    " col+=(grain-0.5)*0.016;",
+    " col+=(grain-0.5)*uGrain;",
     " col=pow(max(col,vec3(0.0)),vec3(0.4545));",
     " gl_FragColor=vec4(col,1.0);",
     "}"].join("\n"),
     {tColor:{value:null},tBloom1:{value:null},tBloom2:{value:null},tDepth:{value:null},
      uRes:{value:new THREE.Vector2(w,h)},uTime:{value:0},uExposure:{value:1.12},
      uFocus:{value:3.2},uNear:{value:.05},uFar:{value:160},uDof:{value:.55},
-     uBloom:{value:.5},uNight:{value:0}});
+     uBloom:{value:.5},uNight:{value:0},uGrain:{value:0},uVig:{value:.86}});
 }
 function resizePost(){
   if(!post||!renderer)return;
@@ -6734,7 +7030,10 @@ function renderFrame(){
     u.uExposure.value=state.night?1.0:1.13;
     u.uNight.value=state.night?1:0;
     u.uBloom.value=state.night?.72:.46;
-    u.uDof.value=(degradeLevel>=1||window.innerWidth<720)?0:(state.mode==="doll"?.34:state.mode==="bird"?.12:.5);
+    u.uDof.value=(degradeLevel>=1||window.innerWidth<720)?0:(state.mode==="doll"?.34:state.mode==="bird"?.12:0);
+    /* 漫游/360 全清晰：关颗粒、弱暗角（景深颗粒在低模上只会强调渲染感）；娃娃屋保留轻微电影感 */
+    u.uGrain.value=(state.mode==="doll")?.007:0;
+    u.uVig.value=(state.mode==="doll")?.76:.88;
     u.uFocus.value=(state.mode==="doll"||state.mode==="bird")?cam.dist:2.9;
     u.uNear.value=camera.near;u.uFar.value=camera.far;
     renderPass(post.compMat,null);
@@ -7012,9 +7311,16 @@ function renderEngineItem(r,it){
       tvPlane.position.copy(V3(cx,cy,1.28));
       tvPlane.rotation.y=side==="s"?Math.PI:side==="n"?0:side==="e"?-Math.PI/2:Math.PI/2;
       scene.add(tvPlane);break;
-    case "coffee":case "coffeeTable":box(rc[0],rc[1],rc[2],rc[3],.36,.42,MAT.wood);break;
+    case "coffee":case "coffeeTable":
+      box(rc[0],rc[1],rc[2],rc[3],.37,.42,MAT.wood);
+      box(rc[0]+.06,rc[1]+.06,rc[2]-.06,rc[3]-.06,.1,.13,MAT.wood); /* 下层搁板 */
+      [[rc[0]+.05,rc[1]+.05],[rc[2]-.05,rc[1]+.05],[rc[0]+.05,rc[3]-.05],[rc[2]-.05,rc[3]-.05]]
+        .forEach(function(q){cyl(q[0],q[1],.022,0,.37,MAT.dark)});break;
     case "diningTable":
       box(rc[0],rc[1],rc[2],rc[3],.72,.77,MAT.wood);
+      box(rc[0]+.08,rc[1]+.08,rc[2]-.08,rc[3]-.08,.64,.72,MAT.wood); /* 桌下横撑 */
+      [[rc[0]+.07,rc[1]+.07],[rc[2]-.07,rc[1]+.07],[rc[0]+.07,rc[3]-.07],[rc[2]-.07,rc[3]-.07]]
+        .forEach(function(q){box(q[0]-.03,q[1]-.03,q[0]+.03,q[1]+.03,0,.72,MAT.dark)});
       chair(cx-.4,rc[1]-.33,"n");chair(cx+.4,rc[1]-.33,"n");
       chair(cx-.4,rc[3]+.33,"s");chair(cx+.4,rc[3]+.33,"s");
       pendant(cx,cy,2.2);break;
@@ -7027,25 +7333,59 @@ function renderEngineItem(r,it){
         Math.min(side==="n"||side==="s"?rc[2]-rc[0]:rc[3]-rc[1],2.2),.36);
       box(up[0],up[1],up[2],up[3],1.55,2.35,MAT.cabinet);break;
     case "sink":
-      box(rc[0],rc[1],rc[2],rc[3],.86,.94,MAT.steel);
-      cyl(cx,cy,.02,.95,1.2,MAT.chrome);break;
+      box(rc[0],rc[1],rc[2],rc[3],.88,.95,MAT.steel);
+      box(rc[0]+.05,rc[1]+.05,rc[2]-.05,rc[3]-.05,.9,.955,MAT.dark); /* 槽体凹陷 */
+      cyl(cx,cy,.02,.95,1.22,MAT.chrome);
+      var fArm=cyl(cx,cy,.015,1.2,1.24,MAT.chrome);fArm.rotation.z=Math.PI/2;
+      fArm.geometry=new THREE.CylinderGeometry(.015,.015,.3,10);break;
     case "stove":
       box(rc[0],rc[1],rc[2],rc[3],.95,.97,MAT.dark);
+      [[-.13,-.11],[.13,-.11],[-.13,.11],[.13,.11]].forEach(function(o){
+        cyl(cx+o[0],cy+o[1],.075,.97,.985,MAT.steel);
+        cyl(cx+o[0],cy+o[1],.04,.985,.995,MAT.dark);});
       cyl(cx,cy,.11,.98,1.13,MAT.steel);break;
-    case "fridge":box(rc[0],rc[1],rc[2],rc[3],0,1.86,MAT.steel);break;
+    case "fridge":{
+      rbox(rc[0],rc[1],rc[2],rc[3],.02,1.86,.03,MAT.steel);
+      var fh=side==="n"?[rc[0],rc[3],rc[2],rc[3]+.015]:side==="s"?[rc[0],rc[1]-.015,rc[2],rc[1]]
+        :side==="w"?[rc[2],rc[1],rc[2]+.015,rc[3]]:[rc[0]-.015,rc[1],rc[0],rc[3]];
+      box(fh[0],fh[1],fh[2],fh[3],1.24,1.27,MAT.dark); /* 冷藏/冷冻分界缝 */
+      box((fh[0]+fh[2])/2-.008,(fh[1]+fh[3])/2-.008,(fh[0]+fh[2])/2+.008,(fh[1]+fh[3])/2+.008,.35,1.8,MAT.dark); /* 对开门中缝 */
+      var hx1=side==="w"?rc[2]+.03:side==="e"?rc[0]-.03:cx-.07,
+          hy1=side==="n"?rc[3]+.03:side==="s"?rc[1]-.03:cy-.07,
+          hx2=side==="w"?rc[2]+.03:side==="e"?rc[0]-.03:cx+.07,
+          hy2=side==="n"?rc[3]+.03:side==="s"?rc[1]-.03:cy+.07;
+      cyl(hx1,hy1,.013,.78,1.18,MAT.chrome);cyl(hx2,hy2,.013,.78,1.18,MAT.chrome); /* 拉手 */
+      box(rc[0]+.04,rc[1]+.04,rc[2]-.04,rc[3]-.04,0,.035,MAT.dark); /* 底座 */
+      break;}
     case "vanity":
       box(rc[0],rc[1],rc[2],rc[3],.42,.8,MAT.cabinet);
       box(rc[0]-.02,rc[1]-.02,rc[2]+.02,rc[3]+.02,.8,.85,MAT.stone);
       cyl(cx,cy,.17,.85,.92,MAT.white);break;
-    case "toilet":
-      box(rc[0],rc[1],rc[2],rc[3],0,.44,MAT.white);
-      var bowl=cyl(cx,cy,.2,.42,.5,MAT.white);bowl.scale.z=1.25;break;
+    case "toilet":{
+      var horiz=(rc[2]-rc[0])<(rc[3]-rc[1]);
+      /* 水箱靠墙 + 座圈 + 锥形底座，不再是方盒 */
+      if(side==="s")box(rc[0]+.02,rc[3]-.17,rc[2]-.02,rc[3],.55,.82,MAT.white);
+      else if(side==="n")box(rc[0]+.02,rc[1],rc[2]-.02,rc[1]+.17,.55,.82,MAT.white);
+      else if(side==="w")box(rc[0],rc[1]+.02,rc[0]+.17,rc[3]-.02,.55,.82,MAT.white);
+      else box(rc[2]-.17,rc[1]+.02,rc[2],rc[3]-.02,.55,.82,MAT.white);
+      var base=new THREE.Mesh(new THREE.CylinderGeometry(.15,.11,.42,20),MAT.white);
+      base.position.copy(V3(cx,cy,.21));base.scale.z=horiz?1.35:1;base.scale.x=horiz?1:1.35;
+      base.castShadow=true;base.receiveShadow=true;scene.add(base);
+      var seat=cyl(cx,cy,.205,.42,.475,MAT.white);
+      seat.scale.z=horiz?1.32:1;seat.scale.x=horiz?1:1.32;
+      var lid=cyl(cx,cy,.19,.475,.5,MAT.white);
+      lid.scale.z=horiz?1.3:1;lid.scale.x=horiz?1:1.3;
+      break;}
     case "shower":
       box(rc[0],rc[1],rc[2],rc[3],0,.07,MAT.white);
       var ge=side==="s"||side==="n"?[rc[0],rc[1],rc[0]+.04,rc[3]]:[rc[0],rc[1],rc[2],rc[1]+.04];
       box(ge[0],ge[1],ge[2],ge[3],.07,2.05,MAT.glass);
       cyl(cx,cy,.1,1.98,2.03,MAT.chrome);break;
-    case "nightstand":box(rc[0],rc[1],rc[2],rc[3],0,.5,MAT.wood);break;
+    case "nightstand":
+      box(rc[0],rc[1],rc[2],rc[3],.06,.5,MAT.wood);
+      box(rc[0]+.03,rc[1]+.03,rc[2]-.03,rc[3]-.03,0,.06,MAT.dark);
+      box(rc[0]+.02,rc[1]+.02,rc[2]-.02,rc[3]-.02,.3,.315,MAT.dark); /* 抽屉缝 */
+      sph(cx,cy,.4,.018,MAT.brass,1);break;
     case "prep":break; /* 备餐区是台面分区，不单独建模 */
     case "washer":case "laundryCabinet":
       cabinetRun(rc[0],rc[1],rc[2],rc[3],.92,faceOf(side));
