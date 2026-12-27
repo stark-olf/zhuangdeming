@@ -1241,7 +1241,12 @@ function currentHHalf(){
   return Math.atan(Math.tan(fov*Math.PI/360)*asp)*180/Math.PI;
 }
 /* 当前模式的相机平面坐标：360 实景站在房间中部机位，其余用门口求解机位 */
-function stationPos(st){return (state.mode==="pano"&&st.panoPos)?st.panoPos:st.pos}
+function stationPos(st){
+  /* 360 走动后热点/方位清单/小地图必须读实际机位，否则走动后全错位 */
+  if(state.mode==="pano"&&typeof cam!=="undefined"&&cam.pos&&CAM_STATIONS[state.station]===st)
+    return [cam.pos.x+CX,cam.pos.z+CZ];
+  return (state.mode==="pano"&&st.panoPos)?st.panoPos:st.pos;
+}
 /* 方位推导：目标向量与相机朝向向量求夹角（点积定大小、叉积定左右） */
 function bearingOf(pos,theta,p){
   var dx=p[0]-pos[0],dy=p[1]-pos[1];
@@ -4267,7 +4272,12 @@ function buildDoors3D(){
     var grp=new THREE.Group();
     grp.position.copy(V3(d.hinge[0],d.hinge[1],0));
     grp.rotation.y=-ang;
-    var leaf=new THREE.Mesh(new THREE.BoxGeometry(d.w,2.08,.045),d.no===1?MAT.entryDoor:MAT.door);
+    var leafGeo=new THREE.BoxGeometry(d.w,2.08,.045);
+    if(MAT.door.userData.uvS){var luv=leafGeo.attributes.uv,lus=MAT.door.userData.uvS;
+      var lfd=[[.045,2.08],[.045,2.08],[d.w,.045],[d.w,.045],[d.w,2.08],[d.w,2.08]];
+      for(var lf=0;lf<6;lf++)for(var lv=0;lv<4;lv++){var li=lf*4+lv;
+        luv.setXY(li,luv.getX(li)*lfd[lf][0]*lus[0],luv.getY(li)*lfd[lf][1]*lus[1]);}}
+    var leaf=new THREE.Mesh(leafGeo,d.no===1?MAT.entryDoor:MAT.door);
     leaf.position.set(d.w/2,1.04,0);leaf.castShadow=true;grp.add(leaf);
     [-.28,.28].forEach(function(off){
       var panel=new THREE.Mesh(new THREE.BoxGeometry(d.w-.22,.78,.012),MAT.doorPanel);
@@ -5269,12 +5279,16 @@ function initGeoOnce(){
     fillLight.position.set(-12,13,-9);scene.add(fillLight);
     /* 每间一盏暖光：白天作反弹光补暗部，夜晚是主光源，层次分明 */
     /* 点光源距离按房间尺度收紧（原 6.5m 无阴影穿墙照亮隔壁），衰减在本房内归零 */
+    var TEMP_HEX={2700:0xffb46b,3000:0xffd9a0,3500:0xffe7c4,4000:0xfff1dd};
+    var typeTemp=function(t){return TEMP_HEX[t==="bedroom"?2700:(t==="kitchen"||t==="bath")?4000:
+      (t==="balcony"||t==="study")?3500:3000]};
     (state.generic?ROOMS.map(function(r){return [(r.x0+r.x1)/2,(r.y0+r.y1)/2,2.3,
-        Math.max(2.6,Math.min(5,Math.hypot(r.x1-r.x0,r.y1-r.y0)*.62))]})
-     :[[2.05,2.17,2.3,3.6],[5.45,1.95,2.35,3.8],[7.55,1.95,2.25,2.8],[1.2,5.1,2.25,3],
-     [3.09,5.9,2.4,3.2],[1.5,7.15,2.35,2.7],[5.5,5.45,2.25,3.4],[5.6,9.1,2.25,3.6],
-     [1.9,9.6,2.25,3.4]]).forEach(function(p){
-      var pl=new THREE.PointLight(0xffd9a0,.5,p[3]||3.4,2);
+        Math.max(2.6,Math.min(5,Math.hypot(r.x1-r.x0,r.y1-r.y0)*.62)),typeTemp(r.type)]})
+     :[[2.05,2.17,2.3,3.6,0xffd9a0],[5.45,1.95,2.35,3.8,0xffd9a0],[7.55,1.95,2.25,2.8,0xffe7c4],
+     [1.2,5.1,2.25,3,0xfff1dd],[3.09,5.9,2.4,3.2,0xffd9a0],[1.5,7.15,2.35,2.7,0xfff1dd],
+     [5.5,5.45,2.25,3.4,0xffb46b],[5.6,9.1,2.25,3.6,0xffb46b],
+     [1.9,9.6,2.25,3.4,0xffb46b]]).forEach(function(p){
+      var pl=new THREE.PointLight(p[4]||0xffd9a0,.5,p[3]||3.4,2);
       pl.position.copy(V3(p[0],p[1],p[2]));if(p[0]>7)pl.userData.k=.32;scene.add(pl);nightLights.push(pl);
     });
     var shape=new THREE.Shape();
@@ -6826,7 +6840,8 @@ function initPost(){
   var pr=renderer.getPixelRatio();
   var w=Math.max(64,Math.floor(stageW*pr)),h=Math.max(64,Math.floor(stageH*pr));
   var rtOpts={type:THREE.HalfFloatType,colorSpace:THREE.NoColorSpace,
-    minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:true};
+    minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:true,
+    samples:window.innerWidth<720?2:4}; /* WebGL2 MSAA：几何边缘真抗锯齿 */
   var rtScene=new THREE.WebGLRenderTarget(w,h,rtOpts);
   rtScene.depthTexture=new THREE.DepthTexture(w,h);
   function mkRT(sw,sh,depth){
@@ -7000,7 +7015,8 @@ function renderFrame(){
   if(photo){
     initPost();resizePost();
     if(state.mode==="doll"||(state.mode==="bird"&&birdSrc==="geo"))scene.background=makeDollBg();
-    if(degradeLevel<2&&!galBusy)renderReflection(); /* 效果图截图跳过地面反射的二次渲染，Bloom/景深/光束保留 */
+    var reflMax=window.innerWidth<720?1:2; /* 手机 L1 关反射，桌面 L1 关景深 L2 关反射 */
+    if(degradeLevel<reflMax&&!galBusy)renderReflection();
     else reflUniforms.uReflStrength.value=0;
     renderer.setRenderTarget(post.rtScene);
     renderer.render(scene,camera);
@@ -7048,7 +7064,7 @@ function renderFrame(){
     degradeLevel++;frameCount=0;frameEMA=16;
     updateShaftVisibility();syncQualityUI();
     if(!degradeNoted){degradeNoted=true;
-      toast("已自动降一档保拖动流畅（"+(degradeLevel===1?"关景深":"关地面反射")+"，Bloom 辉光保留），可在质感开关切回流畅/照片级");}
+      toast("已自动降一档保拖动流畅（"+(window.innerWidth<720?"关地面反射":degradeLevel===1?"关景深":"关地面反射")+"，Bloom 辉光保留），可在质感开关切回流畅/照片级");}
   }
 }
 function setQuality(q,announce){
