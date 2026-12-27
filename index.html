@@ -7824,15 +7824,17 @@ async function runRecognition(source){
       +ocrLine
       +(low.length?'<span class="conf-low">低置信度房间：'+low.map(function(r){return r.name}).join("、")+"，已在编辑器标黄，请核对。</span><br>":"")
       +(plan.warnings.length?'<span class="conf-low">'+plan.warnings.join("；")+"</span><br>":"")
-      +"点「下一步：核对门窗」在原图上拖墙线、改类型、增删门窗，修正后生成该户型漫游。";
+      +"第 2 步识别户型预览已同步生成；点「下一步：核对门窗」在原图上拖墙线、改类型、增删门窗，修正后生成该户型漫游。";
     $("recogSummary").className="recog-sum show";
     $("recogHint").textContent="识别完成，共 "+plan.rooms.length+" 个空间";
     $("editorCard").style.display="block";
     $("origImg").src=src;
     $("origCap").textContent=(source==="example"?"示例图识别原图对照":"你上传的原图对照")+" · 识别叠加见上方编辑器";
-    $("step2Lead").textContent="上方编辑器是识别结果叠加在原图上：色块为房间、黄虚线为低置信度、橙标为门、蓝标为窗，青/紫小签是 OCR 读到的房间名与面积标注（带置信度）。拖墙线、改房间类型、增删门窗后，点「按此户型生成漫游」；下方平面图与解析面板会在生成后同步为该户型数据。";
+    $("step2Lead").textContent="上方编辑器是识别结果叠加在原图上：色块为房间、黄虚线为低置信度、橙标为门、蓝标为窗，青/紫小签是 OCR 读到的房间名与面积标注（带置信度）。下方识别户型平面图与解析面板已在识别后立即生成，编辑修正会自动同步；确认无误后点「按此户型生成漫游」生成 3D。";
     renderRoomEditList();drawEditor();renderCompare();
-    toast("识别完成："+plan.rooms.length+" 个空间，请到第 2 步核对修正");
+    /* 立即生成第2步平面预览（不阻塞识别结果展示） */
+    setTimeout(previewRecognizedPlan,30);
+    toast("识别完成："+plan.rooms.length+" 个空间，第 2 步预览已生成，请核对修正");
   }catch(err){
     var states=[];states[RECOG_STEPS.length-1]="bad";
     recogStepUI(-1,states);
@@ -8638,6 +8640,11 @@ async function recognizePlan(img){
     return runs;
   }
   adj.slice().sort(function(p,q){return p.coverage-q.coverage}).forEach(function(e){
+    /* 异色填充两侧不因墙线破损（彩色标记遮挡/门扇扇形）误合并：
+       真开放连通（客餐厅/玄关）两侧填充同色；客卫浅蓝与过道米色
+       异色时墙覆盖率再低也保持分隔，门洞后续单独检出。 */
+    if(e.coverage<.12&&colorDist(cellColors[e.a],cellColors[e.b])>38
+      &&e.coverage>=.03)return;
     if(e.coverage<.12){
       /* 几乎无墙才是真开放连通（客餐厅/玄关相连），合并并记录合并边，
          后续生成空门洞候选。旧阈值 .30 会把带门洞的墙（覆盖率
@@ -8795,6 +8802,85 @@ async function recognizePlan(img){
       calibApplied:false,totalEst:0,error:ocrErr.message};
   }
   recogStepUI(6);await tick();
+  /* OCR 面积差引导边界修正：标注面积远大于几何面积的房间（如客卫
+     被彩色标记遮挡切半）与相邻面积虚高房间共享竖边时，按面积差
+     平移共享边界，虚高房间拆成矩形块避开修正区。证据是图上标注，
+     不是编造；修正后置信度标低供核对。 */
+  for(var di2=0;di2<rooms.length;di2++){
+    var D=rooms[di2];
+    if(!D.labelArea)continue;
+    var dArea=(D.x1-D.x0)*(D.y1-D.y0);
+    if(dArea/D.labelArea>0.68)continue;
+    var S=null;
+    rooms.forEach(function(r){
+      if(r===D||!r.labelArea)return;
+      var rArea=(r.x1-r.x0)*(r.y1-r.y0);
+      if(rArea/r.labelArea<1.35)return;
+      var yOv=Math.min(r.y1,D.y1)-Math.max(r.y0,D.y0);
+      if(yOv>0.8&&Math.abs(r.x1-D.x0)<0.3)S=r;
+    });
+    if(!S)continue;
+    var ovY0=Math.max(S.y0,D.y0),ovY1=Math.min(S.y1,D.y1);
+    var shift=Math.min(1.4,(D.labelArea-dArea)/Math.max(0.5,ovY1-ovY0));
+    if(shift<0.35)continue;
+    var newEdge=D.x0-shift;
+    if(newEdge<S.x0+0.7)continue;
+    D.x0=newEdge;D.conf=Math.min(D.conf,0.72);
+    var parts=[];
+    function addPart(x0,y0,x1,y1){
+      if((x1-x0)*(y1-y0)<0.3)return;
+      parts.push({id:S.id+"_p"+parts.length,name:S.name,type:S.type,
+        x0:x0,y0:y0,x1:x1,y1:y1,conf:Math.min(S.conf,0.78),
+        _px:{cells:[]},_color:S._color,_fill:1,
+        ocrName:S.ocrName,labelArea:parts.length?undefined:S.labelArea});
+    }
+    addPart(S.x0,S.y0,S.x1,ovY0);
+    addPart(S.x0,ovY1,S.x1,S.y1);
+    addPart(S.x0,ovY0,newEdge,ovY1);
+    if(!parts.length)continue;
+    /* 单元按中心归属拆分块/修正房 */
+    if(S._px&&S._px.cells)S._px.cells.forEach(function(c){
+      var ccx=(xs[c[0]]+xs[c[0]+1])/2/pxPerM;
+      var ccy=(ys[c[1]]+ys[c[1]+1])/2/pxPerM;
+      if(ccx>=newEdge&&ccy>=ovY0&&ccy<=ovY1){
+        if(D._px)D._px.cells.push(c);return;
+      }
+      var best=null;
+      parts.forEach(function(p){
+        if(ccx>=p.x0&&ccx<=p.x1&&ccy>=p.y0&&ccy<=p.y1)best=p});
+      if(best)best._px.cells.push(c);
+    });
+    rooms.splice(rooms.indexOf(S),1);
+    parts.forEach(function(p){rooms.push(p)});
+    break;
+  }
+  /* 飘窗碎片合并：凸出卧室外墙的小碎片（<2.6㎡、窄深、无 OCR 名）
+     不是独立房间（旧版命名卫生间、主卧面积被切走）。并入相邻卧室
+     并记录飘窗种子，洞口阶段在碎片外墙生成 bayWin。 */
+  var bayWinSeeds=[];
+  for(var bi=rooms.length-1;bi>=0;bi--){
+    var fr=rooms[bi],fa=(fr.x1-fr.x0)*(fr.y1-fr.y0);
+    if(fa>=2.6||fr.ocrName||Math.min(fr.x1-fr.x0,fr.y1-fr.y0)>1.1)continue;
+    var host=null,side=null;
+    rooms.forEach(function(r){
+      if(r===fr||r.type!=="bedroom")return;
+      var yOv=Math.min(r.y1,fr.y1)-Math.max(r.y0,fr.y0);
+      var xOv=Math.min(r.x1,fr.x1)-Math.max(r.x0,fr.x0);
+      if(Math.abs(r.x0-fr.x1)<.3&&yOv>.5){host=r;side="w"}
+      else if(Math.abs(fr.x0-r.x1)<.3&&yOv>.5){host=r;side="e"}
+      else if(Math.abs(r.y0-fr.y1)<.3&&xOv>.5){host=r;side="n"}
+      else if(Math.abs(fr.y0-r.y1)<.3&&xOv>.5){host=r;side="s"}
+    });
+    if(!host)continue;
+    if(side==="w")bayWinSeeds.push({axis:"v",at:fr.x0,a:fr.y0,b:fr.y1,room:host.name});
+    else if(side==="e")bayWinSeeds.push({axis:"v",at:fr.x1,a:fr.y0,b:fr.y1,room:host.name});
+    else if(side==="n")bayWinSeeds.push({axis:"h",at:fr.y0,a:fr.x0,b:fr.x1,room:host.name});
+    else bayWinSeeds.push({axis:"h",at:fr.y1,a:fr.x0,b:fr.x1,room:host.name});
+    host.x0=Math.min(host.x0,fr.x0);host.y0=Math.min(host.y0,fr.y0);
+    host.x1=Math.max(host.x1,fr.x1);host.y1=Math.max(host.y1,fr.y1);
+    if(host._px&&fr._px)host._px.cells=host._px.cells.concat(fr._px.cells);
+    rooms.splice(bi,1);
+  }
   var roomOfCell={};
   rooms.forEach(function(r,ri){r._px.cells.forEach(function(c){roomOfCell[c[1]*nx+c[0]]=ri})});
   /* 每间房的外墙边（含凹口墙：邻格不是室内/超出网格）——入户门常在
@@ -8804,10 +8890,10 @@ async function recognizePlan(img){
     var ri2=roomOfCell[cy*nx+cx];
     if(ri2==null)continue;
     var ext=rooms[ri2]._ext;
-    if(cx===0||!inside[cy][cx-1])ext.push({axis:"v",at:xs[cx],from:ys[cy],to:ys[cy+1]});
-    if(cx===nx-1||!inside[cy][cx+1])ext.push({axis:"v",at:xs[cx+1],from:ys[cy],to:ys[cy+1]});
-    if(cy===0||!inside[cy-1][cx])ext.push({axis:"h",at:ys[cy],from:xs[cx],to:xs[cx+1]});
-    if(cy===ny-1||!inside[cy+1][cx])ext.push({axis:"h",at:ys[cy+1],from:xs[cx],to:xs[cx+1]});
+    if(cx===0||roomOfCell[cy*nx+cx-1]==null)ext.push({axis:"v",at:xs[cx],from:ys[cy],to:ys[cy+1]});
+    if(cx===nx-1||roomOfCell[cy*nx+cx+1]==null)ext.push({axis:"v",at:xs[cx+1],from:ys[cy],to:ys[cy+1]});
+    if(cy===0||roomOfCell[(cy-1)*nx+cx]==null)ext.push({axis:"h",at:ys[cy],from:xs[cx],to:xs[cx+1]});
+    if(cy===ny-1||roomOfCell[(cy+1)*nx+cx]==null)ext.push({axis:"h",at:ys[cy+1],from:xs[cx],to:xs[cx+1]});
   }
   rooms.forEach(function(r){
     /* 合并共线相邻外墙边 */
@@ -8846,6 +8932,24 @@ async function recognizePlan(img){
   if(!darkBg){
     maskWall=new Uint8Array(cw*ch);
     for(var wi=0;wi<cw*ch;wi++)maskWall[wi]=crop[wi]<145?1:0;
+  }else{
+    /* 深色背景与黑墙同为暗像素，自适应掩膜会把墙外背景也算墙，
+       缺口剖面被填平。墙=暗像素且邻近室内亮区（7px 内有亮填充）；
+       背景隔着墙厚离亮区更远，排除。 */
+    var brightInteg=new Float64Array((cw+1)*(ch+1));
+    for(var yy2=0;yy2<ch;yy2++){var rs2=0;for(var xx2=0;xx2<cw;xx2++){
+      rs2+=crop[yy2*cw+xx2]>130?1:0;
+      brightInteg[(yy2+1)*(cw+1)+xx2+1]=brightInteg[yy2*(cw+1)+xx2+1]+rs2;
+    }}
+    maskWall=new Uint8Array(cw*ch);
+    for(var yy3=0;yy3<ch;yy3++)for(var xx3=0;xx3<cw;xx3++){
+      if(crop[yy3*cw+xx3]>=120)continue;
+      var x0=Math.max(0,xx3-7),y0=Math.max(0,yy3-7);
+      var x1=Math.min(cw,xx3+8),y1=Math.min(ch,yy3+8);
+      var bs=brightInteg[y1*(cw+1)+x1]-brightInteg[y0*(cw+1)+x1]
+        -brightInteg[y1*(cw+1)+x0]+brightInteg[y0*(cw+1)+x0];
+      if(bs>0)maskWall[yy3*cw+xx3]=1;
+    }
   }
   function gapRunsBest(axis,at,from,to){
     var cand=[];
@@ -9082,6 +9186,10 @@ async function recognizePlan(img){
     candOpenings.push(normalizeOpening(o,"detected"));
     return o;
   }
+  bayWinSeeds.forEach(function(sd){
+    pushOpening("bayWin",sd.axis,sd.at*pxPerM,sd.a*pxPerM,sd.b*pxPerM,0.78,
+      {gap:0.85,bay:1},[sd.room,"室外"],null);
+  });
   /* ---- 1) 符号门扫描：铰链沿墙线网格逐点，扇+弧成对 ---- */
   var symCands=[];
   [["v",xs,ch],["h",ys,cw]].forEach(function(cfg){
@@ -9105,6 +9213,44 @@ async function recognizePlan(img){
                                :arcHit(axis,at,along,at+off);n++;
               }
               var arc=hit/n;
+              if(arc<0.6&&darkBg){
+                /* 深色平台图门符号是白色/浅米扇形面而非弧线：扇内
+                   亮低饱和、扇外木纹/米色填充较暗，以此成对判定。 */
+                function brightSector(x,y){
+                  var xi=Math.round(x),yi=Math.round(y);
+                  if(xi<0||yi<0||xi>=cw||yi>=ch)return 0;
+                  var di=(yi*cw+xi)*3;
+                  var r=cropRGB[di],g3=cropRGB[di+1],b=cropRGB[di+2];
+                  return (Math.min(r,g3,b)>205
+                    &&Math.max(r,g3,b)-Math.min(r,g3,b)<42)?1:0;
+                }
+                var inH=0,outH=0,sn=0;
+                for(var dg=12;dg<=78;dg+=6){
+                  var tt=dg*Math.PI/180;
+                  var al=h+s1*r*Math.cos(tt);
+                  var xi2=axis==="v"?at+s2*r*0.72*Math.sin(tt):al;
+                  var yi2=axis==="v"?al:at+s2*r*0.72*Math.sin(tt);
+                  inH+=brightSector(xi2,yi2);
+                  var al2=h+s1*r*1.22*Math.cos(tt);
+                  var xo=axis==="v"?at+s2*r*1.22*Math.sin(tt):al2;
+                  var yo=axis==="v"?al2:at+s2*r*1.22*Math.sin(tt);
+                  outH+=brightSector(xo,yo);sn++;
+                }
+                var sector=inH/sn,outFrac=outH/sn;
+                if(sector>=0.5&&outFrac<=0.55){
+                  var lh2=0,ln2=0;
+                  for(var d3=r*0.2;d3<r*0.9;d3+=3){
+                    lh2+=axis==="v"
+                      ?brightSector(at+s2*d3,h+s1*r*0.12)
+                      :brightSector(h+s1*r*0.12,at+s2*d3);ln2++;
+                  }
+                  var leaf2=ln2?lh2/ln2:0;
+                  if(leaf2>=0.45)symCands.push({axis:axis,at:at,a:aPx,b:bPx,
+                    hinge:h,s1:s1,s2:s2,arc:sector,leaf:leaf2,cov:cov,
+                    score:sector+leaf2*0.35-cov*0.15-0.05,sector:1});
+                }
+                return;
+              }
               if(arc<0.6)return;
               var lh=0,ln=0;
               for(var d=r*0.15;d<r*0.95;d+=3){
@@ -9133,6 +9279,20 @@ async function recognizePlan(img){
     if(!ra&&!rb)return;
     var exterior=!ra||!rb;
     var room=ra||rb;
+    /* 建筑常识：阳台只通客厅/餐厅，厨房不直通卧室/卫生间，卧室不
+       直通卧室——这类符号多是飘窗框/扇形标记误报（深色图白色扇形
+       门符号与飘窗白框形态接近），直接丢弃。 */
+    if(c.sector){
+      /* 白色扇形只在卧室木纹底上可信；客厅米色/阳台白色填充
+         本身就是亮低饱和，会满墙误报 */
+      var sectorRoom=c.s2>0?rb:ra;
+      if(!sectorRoom||sectorRoom.type!=="bedroom")return;
+    }
+    if(ra&&rb){
+      var pair=[ra.type,rb.type].sort().join("|");
+      if(["balcony|bedroom","balcony|bath","bedroom|kitchen",
+          "bath|kitchen","bedroom|bedroom","bath|bath"].indexOf(pair)>=0)return;
+    }
     /* 外墙符号只认入户门：飘窗框线弧线不冒充外墙门，窗走缺口路 */
     if(exterior&&["corridor","living","dining"].indexOf(room.type)<0)return;
     /* 门段两侧须有墙垛（至少一侧强、一侧弱），治开放通道拐角
@@ -9253,8 +9413,11 @@ async function recognizePlan(img){
       var ta=ra.type,tb=rb.type;
       var implausible=(ta==="bedroom"&&tb==="bedroom")
         ||(ta==="bath"&&tb==="bath")
-        ||((ta==="bath"&&tb==="kitchen")||(ta==="kitchen"&&tb==="bath"));
+        ||((ta==="bath"&&tb==="kitchen")||(ta==="kitchen"&&tb==="bath"))
+        ||((ta==="balcony"&&tb==="bedroom")||(ta==="bedroom"&&tb==="balcony"))
+        ||((ta==="kitchen"&&tb==="bedroom")||(ta==="bedroom"&&tb==="kitchen"));
       if(implausible&&arc.score<0.5)return;
+      if((ta==="balcony"&&tb==="bedroom")||(ta==="bedroom"&&tb==="balcony"))return;
       var kind,conf;
       if(ta==="balcony"||tb==="balcony"){
         kind=g.w>=0.8?"balconyDoor":"door";conf=g.par>=0.3?0.84:0.72;
@@ -9291,7 +9454,8 @@ async function recognizePlan(img){
            parallel:Math.round(g.par*100)/100},
           [room.name,"室外"],
           {hinge:arc.hinge,swing:"in",width:g.w,leaves:1});
-      }else if(g.w>=1.8&&(room.type==="balcony"||room.type==="living")
+      }else if(g.w>=(room.type==="balcony"&&darkBg?1.35:1.8)
+        &&(room.type==="balcony"||room.type==="living")
         &&g.w<=6.8){
         /* 阳台/客厅整面窗：细线段，墙垛要求放宽到段在房间投影内 */
         pushOpening("floorWin",g.axis,g.at,g.a,g.b,0.8,
@@ -9299,8 +9463,15 @@ async function recognizePlan(img){
            parallel:Math.round(g.par*100)/100},
           [room.name,"室外"],null);
       }else if(g.w>=0.42&&g.w<=3.4
-        &&g.flank[0]>=Math.max(0.18,g.thr*0.95)
-        &&g.flank[1]>=Math.max(0.18,g.thr*0.95)){
+        &&((darkBg&&g.flank[0]>=Math.max(0.14,g.thr*0.7)
+            &&g.flank[1]>=Math.max(0.14,g.thr*0.7))
+          ||(g.flank[0]>=Math.max(0.18,g.thr*0.95)
+            &&g.flank[1]>=Math.max(0.18,g.thr*0.95))
+          ||(g.blue>=0.5&&Math.max(g.flank[0],g.flank[1])>=0.25)
+          ||(darkBg&&room.type==="balcony"&&g.w>=1.2
+            &&g.flank[0]+g.flank[1]>=0.5))){
+        if(g.w>1.8&&room.type!=="balcony"&&g.blue<0.1&&g.par<0.2
+          &&Math.min(g.flank[0],g.flank[1])<0.35)return;
         var bay=room.type==="bedroom"&&g.w>=0.8&&g.w<=1.8
           &&fillBeyond(g.axis,g.at,Math.round((g.a+g.b)/2),outSgn);
         pushOpening(bay?"bayWin":"win",g.axis,g.at,g.a,g.b,
@@ -9310,6 +9481,40 @@ async function recognizePlan(img){
           [room.name,"室外"],null);
       }
     }
+  });
+  /* 外墙小窗补检：南墙小窗段与室外同为亮/暗背景，缺口段会与
+     室外连成整段被丢弃。沿房间外墙边扫墙带暗度凹陷（窗段细线
+     暗度低于实墙），已有窗的墙段跳过，低置信度标黄。 */
+  rooms.forEach(function(room){
+    if(["bedroom","kitchen","bath","living"].indexOf(room.type)<0)return;
+    (room._ext||[]).forEach(function(e){
+      var len=(e.to-e.from)/pxPerM;
+      if(len<1.4||len>7)return;
+      var atM=e.at/pxPerM;
+      var hasWin=candOpenings.some(function(o){
+        return isWinKind(o.kind)&&o.axis===e.axis
+          &&Math.abs(o.at-atM)<0.7
+          &&Math.min(o.b,e.to/pxPerM)-Math.max(o.a,e.from/pxPerM)>0.3});
+      if(hasWin)return;
+      var dim2=e.axis==="v"?ch:cw;
+      var darkF=lineProfile(e.axis,e.at,dim2);
+      var vals=[];
+      for(var t=e.from;t<e.to;t++)vals.push(darkF[t]);
+      var sorted=vals.slice().sort(function(a,b){return a-b});
+      var med=sorted[sorted.length>>1]||0;
+      if(med<0.16)return;
+      var win=Math.round(1.1*pxPerM),bestWin=1e9,bestT=-1;
+      for(var t2=e.from+Math.round(0.3*pxPerM);
+          t2+win<=e.to-Math.round(0.3*pxPerM);t2+=3){
+        var sum=0;for(var t3=t2;t3<t2+win;t3++)sum+=darkF[t3];
+        if(sum/win<bestWin){bestWin=sum/win;bestT=t2}
+      }
+      if(bestT>=0&&med-bestWin>=0.055){
+        pushOpening("win",e.axis,e.at,bestT,bestT+win,0.62,
+          {gap:0.6,dip:Math.round((med-bestWin)*100)/100},
+          [room.name,"室外"],null);
+      }
+    });
   });
   /* 入户门只留一扇：多候选时保留最靠平面边缘、置信度高者，
      其余外墙门候选降为待核对窗/删除，避免玄关内线误报第二扇 */
@@ -9348,6 +9553,23 @@ async function recognizePlan(img){
       if(nm!=="室外")roomDoorN[nm]=(roomDoorN[nm]||0)+1});
     return keep;
   });
+  /* 同一对房间近距离重复门去重（符号+缺口双路检出同一洞口）：
+     中心距 <1.9m 只留一扇，开放/推拉/宽洞优先于窄符号门。 */
+  openings=openings.filter(function(o,i){
+    if(o.connects[0]===o.connects[1])return false;
+    if(isWinKind(o.kind))return true;
+    var oc=o.axis==="v"?[o.at,(o.a+o.b)/2]:[(o.a+o.b)/2,o.at];
+    function rank(x){return (x.kind==="open"||x.kind==="slide"
+      ||x.kind==="balconyDoor"?2:0)+(x.b-x.a)+x.conf*.3}
+    return !openings.some(function(p,j){
+      if(j===i||isWinKind(p.kind))return false;
+      if(p.connects.slice().sort().join("|")
+        !==o.connects.slice().sort().join("|"))return false;
+      var pc=p.axis==="v"?[p.at,(p.a+p.b)/2]:[(p.a+p.b)/2,p.at];
+      if(Math.hypot(pc[0]-oc[0],pc[1]-oc[1])>=1.9)return false;
+      return rank(p)>rank(o)||(rank(p)===rank(o)&&j<i);
+    });
+  });
   /* 相邻但未检出门的空间对（提示用户补，不编造） */
   var adjPairSeen={};
   adj.forEach(function(e){
@@ -9368,10 +9590,42 @@ async function recognizePlan(img){
     var entryRoom=rooms.filter(function(r){
       return r.type==="corridor"})[0]
       ||rooms.filter(function(r){return r.type==="living"})[0]||rooms[0];
-    openings.push(normalizeOpening({id:"O"+(++oid),kind:"entry",axis:"v",
-      at:entryRoom.x0,a:entryRoom.y0+0.18,b:entryRoom.y0+1.08,conf:0.38,
-      evidence:{},source:"inferred",
-      connects:[entryRoom.name,"室外"]},"inferred"));
+    /* 深色图入户常只有墙外白色箭头：扫过道外墙边外侧亮像素簇
+       定位箭头所在墙段；无箭头证据才退回外墙段中部标黄。 */
+    var bestSeg=null,bestScore=-1,bestMid=0;
+    (entryRoom._ext||[]).forEach(function(e){
+      var len=(e.to-e.from)/pxPerM;
+      if(len<0.7||len>3.2)return;
+      /* 墙带暗度剖面：入户门缺口处暗度明显凹陷（白门扇/箭头填
+         缺口），实线外墙全段高暗度。以 0.8m 窗口最低均值与全段
+         中位数之差打分，定位缺口中心。 */
+      var dim2=e.axis==="v"?ch:cw;
+      var darkF=lineProfile(e.axis,e.at,dim2);
+      var vals=[];
+      for(var t=e.from;t<e.to;t++)vals.push(darkF[t]);
+      var sorted=vals.slice().sort(function(a,b){return a-b});
+      var med=sorted[sorted.length>>1]||0;
+      var win=Math.round(0.8*pxPerM),bestWin=1e9,bestT=e.from;
+      for(var t2=e.from+Math.round(0.22*pxPerM);t2+win<=e.to-Math.round(0.22*pxPerM);t2+=3){
+        var sum=0;for(var t3=t2;t3<t2+win;t3++)sum+=darkF[t3];
+        if(sum/win<bestWin){bestWin=sum/win;bestT=t2}
+      }
+      var score=med-bestWin;
+      if(score>bestScore){bestScore=score;bestSeg=e;bestMid=bestT+win/2}
+    });
+    if(bestSeg&&bestScore>=0.03){
+      var midM=bestMid/pxPerM;
+      openings.push(normalizeOpening({id:"O"+(++oid),kind:"entry",
+        axis:bestSeg.axis,at:bestSeg.at/pxPerM,
+        a:midM-0.45,b:midM+0.45,conf:0.55,
+        evidence:{arrow:1},source:"detected",
+        connects:[entryRoom.name,"室外"]},"detected"));
+    }else{
+      openings.push(normalizeOpening({id:"O"+(++oid),kind:"entry",axis:"v",
+        at:entryRoom.x0,a:entryRoom.y0+0.18,b:entryRoom.y0+1.08,conf:0.38,
+        evidence:{},source:"inferred",
+        connects:[entryRoom.name,"室外"]},"inferred"));
+    }
   }
   /* 彩色标记遮挡：附近房间与门洞降置信度，提示核对而非误报 */
   if(occlusion){
@@ -9390,9 +9644,17 @@ async function recognizePlan(img){
     return p.axis<q.axis?-1:p.axis>q.axis?1:(p.at-q.at)||(p.a-q.a)});
   var deduped=[];
   openings.forEach(function(o){
-    var last=deduped[deduped.length-1];
+    var last=null;
+    for(var di3=deduped.length-1;di3>=0;di3--){
+      var cand=deduped[di3];
+      if(isWinKind(cand.kind)&&cand.axis===o.axis
+        &&cand.connects[0]===o.connects[0]){last=cand;break}
+    }
     if(last&&isWinKind(last.kind)&&isWinKind(o.kind)&&last.axis===o.axis
-      &&Math.abs(last.at-o.at)<.25&&o.a-last.b<.45
+      &&((Math.abs(last.at-o.at)<.25&&o.a-last.b<.85)
+        ||(Math.abs(last.at-o.at)<.7
+          &&Math.min(last.b,o.b)-Math.max(last.a,o.a)
+            >0.5*Math.min(last.b-last.a,o.b-o.a)))
       &&last.connects[0]===o.connects[0]){
       last.b=Math.max(last.b,o.b);last.conf=Math.max(last.conf,o.conf);
       if(o.kind==="floorWin")last.kind="floorWin";
@@ -9671,6 +9933,7 @@ function drawEditor(){
     +"（置信度 "+Math.round(p.calibConf*100)+"%）。"+ocrMsg
     +"拖动房间边缘改墙线，点洞口标记选中后可在右侧改类型（含空门洞）/宽度/开向，黄色虚线为待核对，点 OCR 小签改房间名。";
   renderOpeningCheckList();syncOpeningForm();
+  if(p.rooms.length)schedulePreview();
 }
 function renderOpeningCheckList(){
   var box=$("openingCheckList");if(!box||!RECOG.plan)return;
@@ -10116,9 +10379,9 @@ function applyRecognizedPlan(){
     if(window.console)console.error(err);
   }
 }
-function applyRecognizedPlanInner(){
+function buildRecognizedData(){
   var p=RECOG.plan;
-  if(!p||!p.rooms.length){toast("先运行识别或手动描出房间");return}
+  if(!p||!p.rooms.length)return false;
   snapshotExample();
   var total=p.rooms.reduce(function(a,r){return a+(r.x1-r.x0)*(r.y1-r.y0)},0);
   ROOMS=p.rooms.map(function(r){
@@ -10232,6 +10495,27 @@ function applyRecognizedPlanInner(){
   state.generic=true;
   state.planArea=Math.round(total*10)/10;
   state.planName="识别户型 "+state.planArea+"㎡（"+ROOMS.length+" 个空间）";
+  return true;
+}
+/* 第1步识别完成后立即生成第2步识别户型预览（平面图+门窗清单+
+   解析面板），不等「生成漫游」；漫游按钮只负责 3D 场景。编辑器
+   修正后防抖同步预览。 */
+var previewTimer=null;
+function previewRecognizedPlan(){
+  if(!RECOG.plan||!RECOG.plan.rooms.length)return;
+  try{
+    if(!buildRecognizedData())return;
+    buildPlan();renderDoorList();
+    if(DOORS.length)selectDoor(0);
+    renderParse();
+  }catch(err){if(window.console)console.error(err)}
+}
+function schedulePreview(){
+  if(previewTimer)clearTimeout(previewTimer);
+  previewTimer=setTimeout(previewRecognizedPlan,650);
+}
+function applyRecognizedPlanInner(){
+  if(!buildRecognizedData()){toast("先运行识别或手动描出房间");return}
   state.station=0;state.mode="doll";
   resetScene();
   buildPlan();renderDoorList();selectDoor(0);renderParse();rebuildRoomChips();
