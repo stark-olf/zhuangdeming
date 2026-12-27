@@ -3669,7 +3669,7 @@ function applyStyle(i,announce){
   updateRefImg();
   if(typeof updatePanoUI==="function"&&state.mode==="pano")updatePanoUI(true);
   if(typeof renderGallery==="function"&&state.mode==="gallery")renderGallery(true);
-  if(scene)applyStyle3D(s);
+  if(scene){applyStyle3D(s);if(typeof applyModelTint==="function")applyModelTint()}
   if(state.view===5)renderBudget();
   if(announce)toast("已切换为「"+s.name+"」，几何渲染材质与预算同步更新，门窗位置不变"+(state.mode==="hd"&&i!==0?"；高清全景为现代灰调预渲染，保持不变":""));
 }
@@ -4077,7 +4077,7 @@ function box(x0,y0,x1,y1,h0,h1,mat,parent){
   var m=new THREE.Mesh(geo,mat);
   m.position.set((x0+x1)/2-CX,(h0+h1)/2,(y0+y1)/2-CZ);
   m.castShadow=true;m.receiveShadow=true;
-  (parent||scene).add(m);return m;
+  (parent||curGroup||scene).add(m);return m;
 }
 function cyl(cx,cy,r,h0,h1,mat,parent,seg){
   var geo=new THREE.CylinderGeometry(r,r,h1-h0,seg||20);
@@ -4086,7 +4086,7 @@ function cyl(cx,cy,r,h0,h1,mat,parent,seg){
   var m=new THREE.Mesh(geo,mat);
   m.position.copy(V3(cx,cy,(h0+h1)/2));
   m.castShadow=true;m.receiveShadow=true;
-  (parent||scene).add(m);return m;
+  (parent||curGroup||scene).add(m);return m;
 }
 function sph(cx,cy,h,r,mat,sy){
   var geo=new THREE.SphereGeometry(r,18,14);
@@ -4094,7 +4094,7 @@ function sph(cx,cy,h,r,mat,sy){
     scaleUV(geo,2*Math.PI*r*mat.userData.uvS[0],Math.PI*r*mat.userData.uvS[1]);
   var m=new THREE.Mesh(geo,mat);
   m.position.copy(V3(cx,cy,h));m.scale.y=sy||1;
-  m.castShadow=true;scene.add(m);return m;
+  m.castShadow=true;(curGroup||scene).add(m);return m;
 }
 /* 圆角盒：微缩家具的倒角质感（沙发垫、床品、椅面、地毯） */
 function rbox(x0,y0,x1,y1,h0,h1,r,mat,parent){
@@ -4115,7 +4115,7 @@ function rbox(x0,y0,x1,y1,h0,h1,r,mat,parent){
   var m=new THREE.Mesh(geo,mat);
   m.position.set((x0+x1)/2-CX,(h0+h1)/2,(y0+y1)/2-CZ);
   m.castShadow=true;m.receiveShadow=true;
-  (parent||scene).add(m);return m;
+  (parent||curGroup||scene).add(m);return m;
 }
 function glowSprite(x,y,h,size){
   var c=document.createElement("canvas");c.width=c.height=128;
@@ -4362,7 +4362,7 @@ function wardrobe(x0,y0,x1,y1,face){
     box(hx-.012,hy-.012,hx+.012,hy+.012,.95,1.35,MAT.brass);
   }
 }
-function chair(cx,cy,dir){ /* dir: 椅背所在方向 n/s/e/w，靠背微倾带弧度 */
+function chairProc(cx,cy,dir){ /* dir: 椅背所在方向 n/s/e/w，靠背微倾带弧度 */
   rbox(cx-.21,cy-.21,cx+.21,cy+.21,.42,.5,.05,MAT.fabric2);
   rbox(cx-.185,cy-.185,cx+.185,cy+.185,.5,.545,.04,MAT.fabric); /* 坐垫分层 */
   [[-.17,-.17],[.17,-.17],[-.17,.17],[.17,.17]].forEach(function(o){
@@ -4382,7 +4382,7 @@ function chair(cx,cy,dir){ /* dir: 椅背所在方向 n/s/e/w，靠背微倾带�
     if(dir==="e")box(cx+.16,cy-.17,cx+.175,cy+.17,hz,hz+.014,MAT.fabric);
   });
 }
-function sofa(x0,y0,x1,y1){ /* 靠北墙，面朝南 */
+function sofaProc(x0,y0,x1,y1){ /* 靠北墙，面朝南 */
   rbox(x0,y0+.18,x1,y1,.14,.46,.07,MAT.fabric);
   rbox(x0,y0,x1,y0+.26,.14,.9,.08,MAT.fabric);
   rbox(x0,y0,x0+.26,y1,.14,.7,.08,MAT.fabric);
@@ -4471,12 +4471,12 @@ function desk(x0,y0,x1,y1){
   });
   box((x0+x1)/2-.26,(y0+y1)/2-.17,(x0+x1)/2+.26,(y0+y1)/2+.17,.76,.79,MAT.dark); /* 笔记本 */
 }
-function plant(cx,cy,scale){
+function plantProc(cx,cy,scale){
   var s=scale||1,rnd=seeded(Math.round(cx*37+cy*91)+11);
   var pot=new THREE.Mesh(new THREE.CylinderGeometry(.19*s,.145*s,.36*s,20),MAT.pot);
-  pot.position.copy(V3(cx,cy,.18*s));pot.castShadow=true;pot.receiveShadow=true;scene.add(pot);
+  pot.position.copy(V3(cx,cy,.18*s));pot.castShadow=true;pot.receiveShadow=true;(curGroup||scene).add(pot);
   var rim=new THREE.Mesh(new THREE.CylinderGeometry(.20*s,.20*s,.05*s,20),MAT.pot);
-  rim.position.copy(V3(cx,cy,.36*s));rim.castShadow=true;scene.add(rim);
+  rim.position.copy(V3(cx,cy,.36*s));rim.castShadow=true;(curGroup||scene).add(rim);
   cyl(cx,cy,.17*s,.36*s,.385*s,MAT.dark);
   cyl(cx,cy,.026*s,.34*s,.92*s,MAT.wood);
   for(var br=0;br<5;br++){ /* 分枝 */
@@ -4484,7 +4484,7 @@ function plant(cx,cy,scale){
     var branch=new THREE.Mesh(new THREE.CylinderGeometry(.011*s,.017*s,.52*s,7),MAT.wood);
     branch.position.copy(V3((cx+bx)/2,(cy+by)/2,.98*s));
     branch.rotation.z=Math.cos(ba)*.62;branch.rotation.x=-Math.sin(ba)*.62;
-    branch.castShadow=true;scene.add(branch);
+    branch.castShadow=true;(curGroup||scene).add(branch);
   }
   var leafGeo=new THREE.SphereGeometry(1,8,6);
   for(var i=0;i<46;i++){ /* 叶片：压扁椭球随机朝向，两色绿分层 */
@@ -4496,8 +4496,31 @@ function plant(cx,cy,scale){
     leaf.position.copy(V3(lx,ly,lz));
     leaf.scale.set(.088*s,.02*s,.05*s);
     leaf.rotation.set(rnd()*3,rnd()*3,rnd()*3);
-    leaf.castShadow=true;scene.add(leaf);
+    leaf.castShadow=true;(curGroup||scene).add(leaf);
   }
+}
+
+/* 模型版家具入口：程序化占位 + glTF 热替换（示例/识别共用） */
+function sofa(x0,y0,x1,y1){
+  modelGroup("sofa_02",(x0+x1)/2,(y0+y1)/2,0,{w:Math.min(2.25,x1-x0)},
+    function(){sofaProc(x0,y0,x1,y1)});
+}
+function chair(cx,cy,dir,model){
+  var rot={n:0,s:Math.PI,w:Math.PI/2,e:-Math.PI/2}[dir]||0;
+  modelGroup(model||"dining_chair_02",cx,cy,rot,{w:model?0.8:0.48},
+    function(){chairProc(cx,cy,dir)});
+}
+function plant(cx,cy,scale){
+  var s=scale||1;
+  var name=((Math.round(cx*10)+Math.round(cy*10))%2)?"potted_plant_01":"potted_plant_02";
+  modelGroup(name,cx,cy,(cx*1.7+cy)%3.14,{h:1.35*s},
+    function(){plantProc(cx,cy,s)});
+}
+function deskLamp(cx,cy,deskTopY){
+  modelGroup("desk_lamp_arm_01",cx,cy,Math.PI*0.75,{h:0.5},function(){
+    cyl(cx,cy,.05,deskTopY,deskTopY+.24,MAT.brass);
+    sph(cx,cy,deskTopY+.3,.07,bulbMat,1);
+  },deskTopY);
 }
 function pendant(cx,cy,h){
   cyl(cx,cy,.012,h,2.7,MAT.dark);
@@ -4583,6 +4606,122 @@ function books(x,y,n,along){
   }
 }
 
+
+/* ---------- CC0 家具模型（glTF）懒加载：实时 3D 主线 ----------
+   Poly Haven CC0 写实模型（沙发/餐椅/餐桌/茶几/床头柜/绿植/台灯/休闲椅/边几），
+   自托管 assets/models/*.svg（SVG 包 base64 GLB，推送通道只收 UTF-8，同贴图方案）。
+   进第 4 步建场景后才异步拉取，首屏零影响；程序化家具先占位，模型到达后热替换；
+   加载失败保留程序化家具，不报错不留空位。示例与识别户型共用同一放置逻辑，
+   位置/朝向/包络全部来自设计引擎布局，模型只换皮肤不改几何。
+   模型正面朝 +Z（glTF 约定，Blender -Y 导出映射）；场景坐标 x 东、z 南。 */
+var curGroup=null;
+var MODEL_CACHE={},MODEL_PROMISE={},MODEL_PLACEMENTS=[],MODEL_GEN=0;
+var MODEL_TINTS=[0xffffff,0xfff2e2,0xf2f4ff,0xf5efe4]; /* 随风格轻微调色，不穿帮 */
+var _contactTex=null;
+function contactShadowTex(){
+  if(_contactTex)return _contactTex;
+  var c=document.createElement("canvas");c.width=c.height=128;
+  var g=c.getContext("2d"),gr=g.createRadialGradient(64,64,8,64,64,62);
+  gr.addColorStop(0,"rgba(0,0,0,.42)");gr.addColorStop(.65,"rgba(0,0,0,.20)");
+  gr.addColorStop(1,"rgba(0,0,0,0)");
+  g.fillStyle=gr;g.fillRect(0,0,128,128);
+  _contactTex=new THREE.CanvasTexture(c);return _contactTex;
+}
+function loadModel(name){
+  if(MODEL_CACHE[name])return Promise.resolve(MODEL_CACHE[name]);
+  if(MODEL_PROMISE[name])return MODEL_PROMISE[name];
+  MODEL_PROMISE[name]=fetch("assets/models/"+name+".svg").then(function(r){
+    if(!r.ok)throw new Error("model "+name+" "+r.status);
+    return r.text();
+  }).then(function(txt){
+    var m=txt.match(/base64,([A-Za-z0-9+/=]+)/);
+    if(!m)throw new Error("model data parse");
+    var bin=atob(m[1]),arr=new Uint8Array(bin.length);
+    for(var i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+    return new Promise(function(res,rej){
+      new THREE.GLTFLoader().parse(arr.buffer,"",function(gltf){
+        var tpl=gltf.scene;
+        tpl.traverse(function(o){
+          if(o.isMesh){o.castShadow=true;o.receiveShadow=true;
+            if(o.material){o.material=o.material.clone();
+              if(o.material.color)o.material.userData.origColor=o.material.color.getHex();
+              o.material.envMapIntensity=.55;}}
+        });
+        var bb=new THREE.Box3().setFromObject(tpl);
+        MODEL_CACHE[name]={tpl:tpl,size:bb.getSize(new THREE.Vector3()),
+          min:bb.min.clone(),center:bb.getCenter(new THREE.Vector3())};
+        res(MODEL_CACHE[name]);
+      },rej);
+    });
+  }).catch(function(){return null}); /* 失败回退程序化 */
+  return MODEL_PROMISE[name];
+}
+function applyModelTint(){
+  var tint=new THREE.Color(MODEL_TINTS[state.style]||0xffffff);
+  MODEL_PLACEMENTS.forEach(function(p){
+    if(!p.modelObj)return;
+    p.modelObj.traverse(function(o){
+      if(o.isMesh&&o.material&&o.material.color&&o.material.userData.origColor!=null)
+        o.material.color.setHex(o.material.userData.origColor).multiply(tint);
+    });
+  });
+}
+function placeModelObj(p){
+  var entry=MODEL_CACHE[p.name];
+  if(!entry||p.modelObj||!p.group.parent)return;
+  var obj=entry.tpl.clone(true);
+  obj.traverse(function(o){ /* 克隆共享材质会串色，逐件克隆材质 */
+    if(o.isMesh&&o.material)o.material=o.material.clone();
+  });
+  var s=1;
+  if(p.fitW)s=p.fitW/entry.size.x;
+  else if(p.fitH)s=p.fitH/entry.size.y;
+  else if(p.fitD)s=p.fitD/entry.size.z;
+  s=Math.min(s,1.6); /* 防包络异常把模型拉爆 */
+  obj.scale.setScalar(s);
+  obj.rotation.y=p.rotY||0;
+  /* 旋转后包围盒中心对齐 (cx,cy)，底面贴 z0 */
+  var bb=new THREE.Box3().setFromObject(obj);
+  var c=bb.getCenter(new THREE.Vector3());
+  obj.position.x+=(p.cx-CX)-c.x;
+  obj.position.z+=(p.cy-CZ)-c.z;
+  obj.position.y+=(p.z0||0)-bb.min.y;
+  p.proc.visible=false; /* 程序化占位让位 */
+  p.group.add(obj);p.modelObj=obj;
+  if(!p.z0){ /* 接触阴影：贴地椭圆渐变，模型不像飘着 */
+    var w=(p.fitW||entry.size.x*s)*1.12,d=entry.size.z*s*1.12;
+    if(Math.abs(Math.sin(p.rotY||0))>.7){var t=w;w=d;d=t}
+    var sh=new THREE.Mesh(new THREE.PlaneGeometry(w,d),
+      new THREE.MeshBasicMaterial({map:contactShadowTex(),transparent:true,
+        depthWrite:false,opacity:.85}));
+    sh.rotation.x=-Math.PI/2;
+    sh.position.set(p.cx-CX,.006,p.cy-CZ);
+    sh.renderOrder=1;
+    p.group.add(sh);
+  }
+  applyModelTint();refreshShadow();
+}
+/* 注册一处模型放置：buildFn 先建程序化占位，模型到达后替换 */
+function modelGroup(name,cx,cy,rotY,fit,buildFn,z0){
+  var g=new THREE.Group();scene.add(g);
+  var proc=new THREE.Group();g.add(proc);
+  var prev=curGroup;curGroup=proc;
+  try{buildFn()}catch(e){}
+  curGroup=prev;
+  var p={name:name,cx:cx,cy:cy,rotY:rotY||0,fitW:fit&&fit.w,fitH:fit&&fit.h,
+    fitD:fit&&fit.d,group:g,proc:proc,z0:z0||0,gen:MODEL_GEN};
+  MODEL_PLACEMENTS.push(p);
+  if(MODEL_CACHE[name])placeModelObj(p);
+  else loadModel(name).then(function(entry){
+    if(!entry)return;
+    MODEL_PLACEMENTS.forEach(function(q){
+      if(q.name===name&&q.gen===MODEL_GEN)placeModelObj(q);
+    });
+  });
+  return g;
+}
+function resetModelPlacements(){MODEL_GEN++;MODEL_PLACEMENTS=[]}
+
 function buildFurniture(){
   if(state.generic){buildGenericFurniture();buildPhotoDetails(true);return}
   try{applyEngineToLayout();syncEngineFaces()}catch(e){}
@@ -4600,8 +4739,11 @@ function buildFurniture(){
   books(2.15,.26,7,"x");
   cyl(3.3,.26,.09,.97,1.12,MAT.dark);sph(3.3,.26,1.2,.07,MAT.steel,1); /* 小家电区 */
   wallArt(2.78,.05,1.15,.85,"s",1);
-  box(L.diningTable[0],L.diningTable[1],L.diningTable[2],L.diningTable[3],.72,.77,MAT.wood);
-  [[1.34,1.81],[2.76,1.81],[1.34,2.53],[2.76,2.53]].forEach(function(p){box(p[0]-.035,p[1]-.035,p[0]+.035,p[1]+.035,0,.72,MAT.dark)});
+  modelGroup("dining_table",(L.diningTable[0]+L.diningTable[2])/2,(L.diningTable[1]+L.diningTable[3])/2,0,
+    {w:L.diningTable[2]-L.diningTable[0]},function(){
+    box(L.diningTable[0],L.diningTable[1],L.diningTable[2],L.diningTable[3],.72,.77,MAT.wood);
+    [[1.34,1.81],[2.76,1.81],[1.34,2.53],[2.76,2.53]].forEach(function(p){box(p[0]-.035,p[1]-.035,p[0]+.035,p[1]+.035,0,.72,MAT.dark)});
+  });
   chair(1.65,1.38,"n");chair(2.45,1.38,"n");chair(1.65,2.96,"s");chair(2.45,2.96,"s");
   cyl(2.05,2.17,.1,.77,.82,MAT.pot);sph(2.05,2.17,.9,.1,MAT.plant2,1.1);
   pendant(L.diningPendant[0],L.diningPendant[1],2.22);
@@ -4609,10 +4751,15 @@ function buildFurniture(){
   /* —— 客厅：沙发北、电视南，观看 2.78m，电视墙为焦点 —— */
   sofa(L.sofa[0],L.sofa[1],L.sofa[2],L.sofa[3]);
   rugBox(4.1,.85,7.0,2.95);                              /* 地毯前腿压沙发 */
-  box(L.coffeeTable[0],L.coffeeTable[1],L.coffeeTable[2],L.coffeeTable[3],.36,.42,MAT.wood);
-  [[5.08,1.5],[6.02,1.5],[5.08,1.94],[6.02,1.94]].forEach(function(p){box(p[0]-.03,p[1]-.03,p[0]+.03,p[1]+.03,0,.36,MAT.dark)});
+  modelGroup("modern_coffee_table_01",(L.coffeeTable[0]+L.coffeeTable[2])/2,(L.coffeeTable[1]+L.coffeeTable[3])/2,Math.PI/2,
+    {d:L.coffeeTable[2]-L.coffeeTable[0]},function(){
+    box(L.coffeeTable[0],L.coffeeTable[1],L.coffeeTable[2],L.coffeeTable[3],.36,.42,MAT.wood);
+    [[5.08,1.5],[6.02,1.5],[5.08,1.94],[6.02,1.94]].forEach(function(p){box(p[0]-.03,p[1]-.03,p[0]+.03,p[1]+.03,0,.36,MAT.dark)});
+  });
   books(5.25,1.72,4,"x");
-  cyl(6.85,.58,.21,.52,.56,MAT.wood);cyl(6.85,.58,.03,0,.52,MAT.dark); /* 边几 */
+  modelGroup("side_table_01",6.85,.58,0,{w:0.5},function(){
+    cyl(6.85,.58,.21,.52,.56,MAT.wood);cyl(6.85,.58,.03,0,.52,MAT.dark);
+  }); /* 边几 */
   cyl(6.92,.28,.15,0,.04,MAT.dark);cyl(6.92,.28,.018,.04,1.5,MAT.brass);
   var ls=new THREE.Mesh(new THREE.CylinderGeometry(.14,.19,.26,20,1,true),MAT.shade);
   ls.position.copy(V3(6.92,.28,1.58));scene.add(ls);sph(6.92,.28,1.5,.045,bulbMat,1);
@@ -4639,7 +4786,7 @@ function buildFurniture(){
   box(7.35,2.72,8.35,2.76,2.32,2.36,MAT.steel);
   box(7.62,2.29,8.12,2.33,1.58,2.32,MAT.fabric2);
   box(7.7,2.73,8.05,2.77,1.72,2.32,MAT.accent);
-  chair(L.balconyChair[0],L.balconyChair[1],"s");
+  chair(L.balconyChair[0],L.balconyChair[1],"s","modern_arm_chair_01");
   cyl(8.18,3.3,.24,.52,.56,MAT.wood);cyl(8.18,3.3,.03,0,.52,MAT.dark);
   plant(7.32,.42,.85);
   rugBox(7.35,1.35,8.3,2.75);
@@ -4743,9 +4890,11 @@ function buildFurniture(){
   bed(L.bed2Bed[0],L.bed2Bed[1],L.bed2Bed[2],L.bed2Bed[3],ENGINE_FACE.bed2BedHead||"s");
   box(4.42,5.14,5.8,5.46,.6,.67,MAT.accent);             /* 床尾搭毯（点缀色） */
   rugBox(4.15,4.85,6.5,6.75);
-  desk(L.bed2Desk[0],L.bed2Desk[1],L.bed2Desk[2],L.bed2Desk[3]);chair(6.38,5.45,"e");
-  box(5.98,6.42,6.36,6.86,0,.48,MAT.wood);
-  cyl(6.17,6.64,.05,.48,.72,MAT.brass);sph(6.17,6.64,.78,.07,bulbMat,1);
+  desk(L.bed2Desk[0],L.bed2Desk[1],L.bed2Desk[2],L.bed2Desk[3]);chair(6.38,5.45,"e");deskLamp(L.bed2Desk[0]+.18,L.bed2Desk[1]+.18,.76);
+  modelGroup("painted_wooden_nightstand",6.17,6.64,Math.PI,{w:0.48},function(){
+    box(5.98,6.42,6.36,6.86,0,.48,MAT.wood);
+  });
+  cyl(6.17,6.64,.05,.62,.86,MAT.brass);sph(6.17,6.64,.92,.07,bulbMat,1);
   curtainsV(7.32,4.9,6.1,-1);
   wallArt(5.11,6.92,1.0,.7,"n",5);
   pendant(5.5,5.45,2.3);
@@ -4775,9 +4924,11 @@ function buildFurniture(){
   bed(L.bed1Bed[0],L.bed1Bed[1],L.bed1Bed[2],L.bed1Bed[3],ENGINE_FACE.bed1BedHead||"w");
   box(1.62,9.28,1.98,10.57,.6,.67,MAT.accent);
   rugBox(.3,9.05,2.55,10.85);
-  desk(L.bed1Desk[0],L.bed1Desk[1],L.bed1Desk[2],L.bed1Desk[3]);chair(2.92,10.28,"s");
-  box(.18,8.82,.58,9.14,.42,.58,MAT.wood);
-  cyl(.38,8.98,.05,.58,.8,MAT.brass);sph(.38,8.98,.86,.07,bulbMat,1);
+  desk(L.bed1Desk[0],L.bed1Desk[1],L.bed1Desk[2],L.bed1Desk[3]);chair(2.92,10.28,"s");deskLamp(L.bed1Desk[0]+.18,L.bed1Desk[1]+.18,.76);
+  modelGroup("painted_wooden_nightstand",.38,8.98,0,{w:0.48},function(){
+    box(.18,8.82,.58,9.14,0,.58,MAT.wood);
+  });
+  cyl(.38,8.98,.05,.62,.86,MAT.brass);sph(.38,8.98,.92,.07,bulbMat,1);
   curtainsH(11.2,1.0,2.6,-1,dollHide);
   wallArt(.06,9.92,1.0,.7,"e",7);
   pendant(1.9,9.6,2.3);
@@ -5360,7 +5511,7 @@ function initGeoOnce(){
     artGroup=new THREE.Group();scene.add(artGroup);
     highlightGroup=new THREE.Group();scene.add(highlightGroup);
     buildPlatform();
-    buildWalls("doll");buildDoors3D();buildFurniture();buildAO();
+    resetModelPlacements();buildWalls("doll");buildDoors3D();buildFurniture();buildAO();
     setTimeout(loadPBRAssets,60); /* PBR 材质+环境图懒加载，程序纹理先行兜底 */
     buildDollLabels();
     bindStageControls();
@@ -7561,6 +7712,7 @@ function freeStart(r,side,len){
   return Math.max(.05,(L-len)/2);
 }
 function genericSofa(r,side){
+  if(side!=="n"){var _L=Math.min(2.4,wallLen(r,side)-.5),_st=freeStart(r,side,_L),_rc=rectAlong(r,side,_st,_L,.92);genericSofaRect(_rc,side);return _rc}
   var L=Math.min(2.4,wallLen(r,side)-.5),st=freeStart(r,side,L);
   var rc=rectAlong(r,side,st,L,.92);
   if(side==="n"){sofa(rc[0],rc[1],rc[2],rc[3]);return rc}
@@ -7581,6 +7733,12 @@ function genericSofa(r,side){
 }
 function genericSofaRect(rc,side){
   if(side==="n"){sofa(rc[0],rc[1],rc[2],rc[3]);return rc}
+  var _cx=(rc[0]+rc[2])/2,_cy=(rc[1]+rc[3])/2,_L=(side==="s")?Math.abs(rc[2]-rc[0]):Math.abs(rc[3]-rc[1]);
+  var _rot=side==="s"?Math.PI:side==="w"?Math.PI/2:-Math.PI/2;
+  modelGroup("sofa_02",_cx,_cy,_rot,{w:Math.min(2.25,_L)},function(){genericSofaRectProc(rc,side)});
+  return rc;
+}
+function genericSofaRectProc(rc,side){
   var r={x0:Math.min(rc[0],rc[2]),y0:Math.min(rc[1],rc[3]),x1:Math.max(rc[0],rc[2]),y1:Math.max(rc[1],rc[3])};
   var horiz=(side==="n"||side==="s"),L=horiz?(r.x1-r.x0):(r.y1-r.y0);
   var start=horiz?0:0;
@@ -7601,7 +7759,7 @@ function renderEngineItem(r,it){
   switch(it.role){
     case "bed":bed(rc[0],rc[1],rc[2],rc[3],side);break;
     case "wardrobe":wardrobe(rc[0],rc[1],rc[2],rc[3],faceOf(side));break;
-    case "desk":desk(rc[0],rc[1],rc[2],rc[3]);
+    case "desk":desk(rc[0],rc[1],rc[2],rc[3]);deskLamp(rc[0]+.18,rc[1]+.18,.76);
       chair(cx+(side==="w"?.55:side==="e"?-.55:0),cy+(side==="n"?.55:side==="s"?-.55:0),faceOf(side));break;
     case "sofa":genericSofaRect(rc,side);break;
     case "tv":case "tvCabinet":
@@ -7613,15 +7771,21 @@ function renderEngineItem(r,it){
       tvPlane.rotation.y=side==="s"?Math.PI:side==="n"?0:side==="e"?-Math.PI/2:Math.PI/2;
       scene.add(tvPlane);break;
     case "coffee":case "coffeeTable":
-      box(rc[0],rc[1],rc[2],rc[3],.37,.42,MAT.wood);
-      box(rc[0]+.06,rc[1]+.06,rc[2]-.06,rc[3]-.06,.1,.13,MAT.wood); /* 下层搁板 */
-      [[rc[0]+.05,rc[1]+.05],[rc[2]-.05,rc[1]+.05],[rc[0]+.05,rc[3]-.05],[rc[2]-.05,rc[3]-.05]]
-        .forEach(function(q){cyl(q[0],q[1],.022,0,.37,MAT.dark)});break;
+      modelGroup("modern_coffee_table_01",cx,cy,(rc[3]-rc[1])>(rc[2]-rc[0])?0:Math.PI/2,
+        {d:Math.max(rc[2]-rc[0],rc[3]-rc[1])},function(){
+        box(rc[0],rc[1],rc[2],rc[3],.37,.42,MAT.wood);
+        box(rc[0]+.06,rc[1]+.06,rc[2]-.06,rc[3]-.06,.1,.13,MAT.wood);
+        [[rc[0]+.05,rc[1]+.05],[rc[2]-.05,rc[1]+.05],[rc[0]+.05,rc[3]-.05],[rc[2]-.05,rc[3]-.05]]
+          .forEach(function(q){cyl(q[0],q[1],.022,0,.37,MAT.dark)});
+      });break;
     case "diningTable":
-      box(rc[0],rc[1],rc[2],rc[3],.72,.77,MAT.wood);
-      box(rc[0]+.08,rc[1]+.08,rc[2]-.08,rc[3]-.08,.64,.72,MAT.wood); /* 桌下横撑 */
-      [[rc[0]+.07,rc[1]+.07],[rc[2]-.07,rc[1]+.07],[rc[0]+.07,rc[3]-.07],[rc[2]-.07,rc[3]-.07]]
-        .forEach(function(q){box(q[0]-.03,q[1]-.03,q[0]+.03,q[1]+.03,0,.72,MAT.dark)});
+      modelGroup("dining_table",cx,cy,(rc[3]-rc[1])>(rc[2]-rc[0])?Math.PI/2:0,
+        {w:Math.max(rc[2]-rc[0],rc[3]-rc[1])},function(){
+        box(rc[0],rc[1],rc[2],rc[3],.72,.77,MAT.wood);
+        box(rc[0]+.08,rc[1]+.08,rc[2]-.08,rc[3]-.08,.64,.72,MAT.wood);
+        [[rc[0]+.07,rc[1]+.07],[rc[2]-.07,rc[1]+.07],[rc[0]+.07,rc[3]-.07],[rc[2]-.07,rc[3]-.07]]
+          .forEach(function(q){box(q[0]-.03,q[1]-.03,q[0]+.03,q[1]+.03,0,.72,MAT.dark)});
+      });
       chair(cx-.4,rc[1]-.33,"n");chair(cx+.4,rc[1]-.33,"n");
       chair(cx-.4,rc[3]+.33,"s");chair(cx+.4,rc[3]+.33,"s");
       pendant(cx,cy,2.2);break;
@@ -7683,10 +7847,13 @@ function renderEngineItem(r,it){
       box(ge[0],ge[1],ge[2],ge[3],.07,2.05,MAT.glass);
       cyl(cx,cy,.1,1.98,2.03,MAT.chrome);break;
     case "nightstand":
-      box(rc[0],rc[1],rc[2],rc[3],.06,.5,MAT.wood);
-      box(rc[0]+.03,rc[1]+.03,rc[2]-.03,rc[3]-.03,0,.06,MAT.dark);
-      box(rc[0]+.02,rc[1]+.02,rc[2]-.02,rc[3]-.02,.3,.315,MAT.dark); /* 抽屉缝 */
-      sph(cx,cy,.4,.018,MAT.brass,1);break;
+      modelGroup("painted_wooden_nightstand",cx,cy,
+        {n:0,s:Math.PI,w:Math.PI/2,e:-Math.PI/2}[side]||0,{w:0.48},function(){
+        box(rc[0],rc[1],rc[2],rc[3],.06,.5,MAT.wood);
+        box(rc[0]+.03,rc[1]+.03,rc[2]-.03,rc[3]-.03,0,.06,MAT.dark);
+        box(rc[0]+.02,rc[1]+.02,rc[2]-.02,rc[3]-.02,.3,.315,MAT.dark);
+        sph(cx,cy,.4,.018,MAT.brass,1);
+      });break;
     case "prep":break; /* 备餐区是台面分区，不单独建模 */
     case "washer":case "laundryCabinet":
       cabinetRun(rc[0],rc[1],rc[2],rc[3],.92,faceOf(side));
