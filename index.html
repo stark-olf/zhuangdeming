@@ -3889,7 +3889,7 @@ function updatePanoUI(keepView){
   $("panoRefBtn").className=pano.ref?"on":"";
   $("panoRefBtn").textContent=pano.ref?"关闭参考":"效果参考";
   var refImg=$("panoRefImg"),info=REF_INFO[st.id]||{img:null,note:"识别户型无预渲染参考图"};
-  refImg.src="assets/"+(info.img||STYLE_IMGS[state.style]);
+  refImg.src=(info.img||STYLE_IMGS[state.style]);
   refImg.alt=st.name+"效果参考图，比例仅供参考";
   refImg.className=pano.ref?"show":"";
   if(!keepView)$("panoPop").className="mat-pop";
@@ -4387,7 +4387,7 @@ function updateRefImg(){
   var st=CAM_STATIONS[state.station],info=REF_INFO[st.id]||{img:null,qual:"ref",note:"识别户型由几何实时渲染，无预渲染参考图，比例以解析坐标为准"};
   var img=$("refImg");
   if(!img)return;
-  img.src="assets/"+(info.img||STYLE_IMGS[state.style]);
+  img.src=(info.img||STYLE_IMGS[state.style]);
   img.alt=st.name+"效果参考图，比例仅供参考";
   var badge=$("qualBadge");
   badge.className="qual-badge ref";
