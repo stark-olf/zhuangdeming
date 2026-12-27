@@ -275,6 +275,17 @@ footer{border-top:1px solid var(--line);padding:22px 0 30px;color:var(--muted);f
   background:radial-gradient(120% 90% at 50% 0%,#2b4470 0%,#1b2c4e 46%,#101c34 78%,#0b1426 100%);
   padding:14px;color:#fff;-webkit-overflow-scrolling:touch}
 #galleryView.show{display:block}
+#hdView{position:absolute;inset:0;z-index:9;overflow:hidden;display:none;border-radius:inherit;background:#14161a;cursor:grab;touch-action:none}
+#hdView.show{display:block}
+#hdView:active{cursor:grabbing}
+#hdCanvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hd-rooms{position:absolute;left:12px;bottom:12px;z-index:5;display:flex;gap:6px;flex-wrap:wrap;max-width:72%}
+.hd-rooms button{background:rgba(18,18,22,.66);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+.hd-rooms button.on{background:var(--acc,#b3541e);border-color:transparent}
+.hd-msg{position:absolute;inset:0;z-index:6;display:none;align-items:center;justify-content:center;text-align:center;color:#fff;padding:24px;background:rgba(16,18,22,.72)}
+.hd-msg.show{display:flex}
+.hd-msg .box{max-width:520px;line-height:1.7;font-size:15px}
+.hd-msg button{margin-top:14px;background:var(--acc,#b3541e);color:#fff;border:0;border-radius:999px;padding:9px 20px;font-size:14px;cursor:pointer}
 .gal-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px}
 .gal-head b{font-size:16.5px}
 .gal-head span{font-size:12.5px;opacity:.85}
@@ -826,8 +837,8 @@ table.bill .sub{color:var(--muted);font-size:12.5px}
 <!-- ============ 第4步 几何漫游 ============ -->
 <section class="view" id="view-4">
   <div class="eyebrow">第 4 步 / 共 5 步</div>
-  <h2 style="font-size:27px">五种看法：娃娃屋与俯瞰图看全屋，效果图逐房看，360° 实景站进家里</h2>
-  <p class="lead">五种看法共用同一套解析坐标与设计布局，换成你识别的户型也都在：「娃娃屋全景」等距剖切看全屋；「俯瞰图」从正上方剖切俯瞰半高墙与家具，点房间标签进该房 360°；「效果图」逐房间定点渲染成图，可点开大图、下载保存，换风格自动重渲；「360° 实景拖动」站进房间转满一圈；「进屋几何」在门口机位核对门窗方位。俯瞰与效果图都由几何场景按你的户型实时生成，比例准确；示例户型另有预生成的 AI 实景图作对照，标注比例仅供参考。</p>
+  <h2 style="font-size:27px">六种看法：娃娃屋与俯瞰图看全屋，效果图逐房看，360° 实景与高清全景站进家里</h2>
+  <p class="lead">五种看法共用同一套解析坐标与设计布局，换成你识别的户型也都在：「娃娃屋全景」等距剖切看全屋；「俯瞰图」从正上方剖切俯瞰半高墙与家具，点房间标签进该房 360°；「效果图」逐房间定点渲染成图，可点开大图、下载保存，换风格自动重渲；「360° 实景拖动」站进房间转满一圈；「高清全景」是同一几何模型用 Blender Cycles 预渲染的照片级 360° 全景（示例户型 8 间齐全，现代灰调；识别户型正式版上传后异步生成）；「进屋几何」在门口机位核对门窗方位。俯瞰与效果图都由几何场景按你的户型实时生成，比例准确；示例户型另有预生成的 AI 实景图作对照，标注比例仅供参考。</p>
 
   <div class="stage-ctl">
     <div class="seg" role="group" aria-label="视图">
@@ -835,6 +846,7 @@ table.bill .sub{color:var(--muted);font-size:12.5px}
       <button id="modeBird">俯瞰图</button>
       <button id="modeGallery">效果图</button>
       <button id="modePano">360° 实景拖动</button>
+      <button id="modeHd">高清全景</button>
       <button id="modeWalk">进屋几何</button>
     </div>
     <div class="seg" role="group" aria-label="昼夜">
@@ -917,6 +929,19 @@ table.bill .sub{color:var(--muted);font-size:12.5px}
           <p class="gal-note">每间房一张最佳机位（客餐厅为入户全景机位），由同一几何场景在照片级模式下定点渲染，比例与门窗位置和你的户型一致。点图看大图，可下载保存；换风格或昼夜后自动按新方案重渲。</p>
           <div class="gal-grid" id="galGrid"></div>
           <div id="galRef"></div>
+        </div>
+        <div id="hdView" aria-label="高清全景：Blender 预渲染 360 度全景，拖动环视">
+          <canvas id="hdCanvas"></canvas>
+          <div class="pano-room" id="hdRoom"></div>
+          <div class="drag-hint" id="hdHint">← 拖动环视 360° · 双指 / 滚轮缩放 →</div>
+          <div class="hd-rooms" id="hdRooms"></div>
+          <div class="pano-ctl">
+            <button id="hdGyroBtn">陀螺仪环视</button>
+            <button id="hdResetBtn">回正视角</button>
+            <button id="hdZoomOut" aria-label="缩小">－</button>
+            <button id="hdZoomIn" aria-label="放大">＋</button>
+          </div>
+          <div class="hd-msg" id="hdMsg"><div class="box" id="hdMsgBox"></div></div>
         </div>
         <div id="lightbox" aria-label="效果图大图">
           <img loading="lazy" decoding="async" id="lbImg" alt="效果图大图">
@@ -3646,7 +3671,7 @@ function applyStyle(i,announce){
   if(typeof renderGallery==="function"&&state.mode==="gallery")renderGallery(true);
   if(scene)applyStyle3D(s);
   if(state.view===5)renderBudget();
-  if(announce)toast("已切换为「"+s.name+"」，几何渲染材质与预算同步更新，门窗位置不变");
+  if(announce)toast("已切换为「"+s.name+"」，几何渲染材质与预算同步更新，门窗位置不变"+(state.mode==="hd"&&i!==0?"；高清全景为现代灰调预渲染，保持不变":""));
 }
 
 /* ================= 第4步 几何渲染（Three.js 开源库，本地打包） =================
@@ -5051,7 +5076,7 @@ function setNight(night){
   state.night=night;
   $("dayBtn").className=night?"":"on";$("nightBtn").className=night?"on":"";
   var wrap=$("stageWrap");
-  if(wrap)wrap.className="stage-wrap "+((state.mode==="doll"||state.mode==="gallery"||(state.mode==="bird"&&birdSrc==="geo"))?"doll":state.mode==="bird"?"bird":"walk")+(night?" night":"");
+  if(wrap)wrap.className="stage-wrap "+((state.mode==="doll"||state.mode==="gallery"||state.mode==="hd"||(state.mode==="bird"&&birdSrc==="geo"))?"doll":state.mode==="bird"?"bird":"walk")+(night?" night":"");
   var pv=$("panoView");if(pv)pv.className=(state.mode==="pano"?"show":"")+(night?" night":"");
   var bv=$("birdView");if(bv)bv.className=(state.mode==="bird"&&birdSrc==="ai"?"show":"");
   if(scene&&state.mode!=="doll"&&state.mode!=="gallery"&&!(state.mode==="bird"&&birdSrc==="geo"))scene.background=new THREE.Color(night?0x0d1626:0xcfe0ea);
@@ -5504,19 +5529,21 @@ function syncModeSeg(){
   $("modeBird").className=state.mode==="bird"?"on":"";
   var mg=$("modeGallery");if(mg)mg.className=state.mode==="gallery"?"on":"";
   $("modePano").className=state.mode==="pano"?"on":"";
+  var mh=$("modeHd");if(mh)mh.className=state.mode==="hd"?"on":"";
   $("modeWalk").className=state.mode==="walk"?"on":"";
   var pv=$("panoView");
   if(pv)pv.className=(state.mode==="pano"?"show":"")+(state.night?" night":"");
   var bv=$("birdView");if(bv)bv.className=(state.mode==="bird"&&birdSrc==="ai"?"show":"");
   var gv=$("galleryView");if(gv)gv.className=state.mode==="gallery"?"show":"";
+  var hv=$("hdView");if(hv)hv.className=state.mode==="hd"?"show":"";
   var bgc=$("birdGeoCtl");if(bgc)bgc.className="pano-ctl"+(state.mode==="bird"&&birdSrc==="geo"?" show":"");
   var wrap=$("stageWrap");
-  if(wrap)wrap.className="stage-wrap "+((state.mode==="doll"||state.mode==="gallery"||(state.mode==="bird"&&birdSrc==="geo"))?"doll":state.mode==="bird"?"bird":"walk")+(state.night?" night":"");
+  if(wrap)wrap.className="stage-wrap "+((state.mode==="doll"||state.mode==="gallery"||state.mode==="hd"||(state.mode==="bird"&&birdSrc==="geo"))?"doll":state.mode==="bird"?"bird":"walk")+(state.night?" night":"");
   /* 五个视图按钮在示例/识别户型下保持一致，永不隐藏；AI 参考类入口在识别户型
      点击时说明原因并直达几何效果图，而不是无声消失 */
   if(state.mode==="bird"&&birdSrc==="geo"){
     $("dollLabels").style.display="block";$("compass").style.display="block";$("dollCtl").style.display="none";
-  }else if(state.mode==="gallery"||state.mode==="bird"){
+  }else if(state.mode==="gallery"||state.mode==="bird"||state.mode==="hd"){
     $("dollLabels").style.display="none";$("compass").style.display="none";$("dollCtl").style.display="none";
   }
   var aiBtn=$("birdToAiBtn");
@@ -5704,6 +5731,11 @@ function renderStageTag(){
       +state.planName+' · '+STYLES[state.style].name+(state.night?' · 夜晚灯光':' · 白天')
       +'：每间房一张最佳机位定点渲染，比例与门窗位置和户型一致，点图看大图、可下载保存；换风格或昼夜自动重渲'
       +(state.generic?'。AI 效果参考只有示例户型预生成图，识别户型不放错图':'。下方另有 AI 效果参考对照，比例仅供参考');
+  }else if(state.mode==="hd"){
+    $("stageTag").innerHTML='<span class="dn">'+st.name+' · 高清全景</span>'
+      +(state.generic
+        ?'高清全景由 Blender 从户型几何模型预渲染生成，正式版在你上传户型后异步生成（约数分钟），生成好会通知你；当前先看「360° 实景拖动」实时漫游，比例与门窗方位同样准确。这里不拿示例户型的全景冒充你的户型。'
+        :'Blender Cycles 预渲染 · 与户型几何一致 · 示例户型 · 现代灰调。拖动转满 360°（含入户墙），下方按钮切换 8 个空间。注意：高清全景只有现代灰调一套，切换其他风格时实时视图会变、高清全景保持不变，不是故障。');
   }else if(state.mode==="pano"){
     var pitems=seenList(st,stationPos(st),cam.theta);
     var pdsg=designFor(st.id);
@@ -5719,7 +5751,9 @@ function renderStageTag(){
       +(dsg?'<b>布局序列：'+dsg.seq.join(" → ")+'</b>；':"")
       +stationSummary(st,items)+'（拖动环视，右侧设计说明与方位清单实时重算）';
   }
-  $("tourHint").textContent=state.mode==="pano"
+  $("tourHint").textContent=state.mode==="hd"
+    ?"拖动转满 360° · 双指 / 滚轮缩放 · 下方按钮换房间"
+    :state.mode==="pano"
     ?"拖动转满 360° · 双指 / 滚轮缩放 · 点箭头去相邻房间"
     :state.mode==="gallery"?"点效果图看大图 · 可下载保存 · 换风格自动重渲"
     :state.mode==="bird"?"拖动平移 · 双指 / 滚轮缩放 · 点房间标签进 360°"
@@ -6632,7 +6666,8 @@ $("roomChips").innerHTML=CAM_STATIONS.map(function(st){
 document.querySelectorAll("#roomChips .room-chip").forEach(function(b,i){
   b.addEventListener("click",function(){
     if(state.mode==="walk")goStation(i,true);
-    else if(state.mode==="pano"||state.mode==="bird"||state.mode==="gallery")goPano(i);
+    else if(state.mode==="hd")goHd(i);
+  else if(state.mode==="pano"||state.mode==="bird"||state.mode==="gallery")goPano(i);
     else{stopPatrol();selectRooms(CAM_STATIONS[i].rooms.map(function(n){return roomByName(n).id}),i,true)}
   });
 });
@@ -6653,6 +6688,7 @@ $("birdFullBtn").addEventListener("click",function(){goBird("geo")});
 $("birdGeoZoomIn").addEventListener("click",function(){bird.full=false;flyDoll({dist:Math.max(5,cam.dist*.78)},400)});
 $("birdGeoZoomOut").addEventListener("click",function(){bird.full=false;flyDoll({dist:Math.min(42,cam.dist*1.28)},400)});
 $("modePano").addEventListener("click",function(){goPano(state.station)});
+$("modeHd").addEventListener("click",function(){goHd(state.station)});
 $("modeWalk").addEventListener("click",function(){goStation(state.station,false)});
 $("fullBtn").addEventListener("click",function(){goDollFull(true)});
 $("patrolBtn").addEventListener("click",togglePatrol);
@@ -6665,9 +6701,258 @@ $("dayBtn").addEventListener("click",function(){setNight(false);if(state.mode===
 $("nightBtn").addEventListener("click",function(){setNight(true);if(state.mode==="gallery")renderGallery(true)});
 window.addEventListener("resize",function(){resize3D();
   if(state.mode==="pano")panoApply();
+  if(state.mode==="hd")hdResize();
   if(state.mode==="bird"&&birdSrc==="ai")birdFit();
   renderSeenPanel()});
 
+
+
+/* ================= 高清全景（Blender 预渲染 equirect 播放器） =================
+   示例户型 8 间全景由同一几何模型 Blender Cycles 离线渲染（4096x2048，
+   现代灰调），与户型坐标同源、比例准确，不是 AI 生成图。图片以 SVG 包裹
+   内嵌 JPEG 自托管在 assets/pano/（推送通道只收 UTF-8 文本，同贴图方案），
+   进视图才懒加载当前房间（单张约 0.55-0.8MB），相邻房间后台预取。
+   播放器为自写 WebGL 等距柱状投影，无第三方依赖。识别/上传户型没有
+   预渲染全景：按钮保持存在，点开说明正式版异步生成并直达实时漫游，
+   绝不拿示例图冒充。 */
+var HD_PANO={
+  living:{file:"assets/pano/hd-living.svg",face:"朝东看阳台"},
+  balcony:{file:"assets/pano/hd-balcony.svg",face:"朝东看窗外"},
+  kitchen:{file:"assets/pano/hd-kitchen.svg",face:"朝西看水槽窗"},
+  corridor:{file:"assets/pano/hd-corridor.svg",face:"朝南看过道尽头"},
+  bath:{file:"assets/pano/hd-bath.svg",face:"朝南看洗漱台"},
+  bed2:{file:"assets/pano/hd-bed2.svg",face:"朝东看书桌窗"},
+  master:{file:"assets/pano/hd-master.svg",face:"朝北看床头墙"},
+  bed1:{file:"assets/pano/hd-bed1.svg",face:"朝西看床头墙"}
+};
+var hd={gl:null,prog:null,tex:null,texId:null,cache:{},loading:null,
+  yaw:0,pitch:0,fov:75,gyroOn:false,gyroCal:null,raf:0,pointers:{},pinch:0};
+function hdStationIdx(id){
+  for(var i=0;i<CAM_STATIONS.length;i++)if(CAM_STATIONS[i].id===id)return i;
+  return 0;
+}
+function goHd(i){
+  stopPatrol();
+  state.station=Math.max(0,Math.min(CAM_STATIONS.length-1,i));
+  state.mode="hd";
+  syncModeSeg();
+  renderSeenPanel();
+  hdBuildRooms();
+  if(state.generic){
+    hdShowMsg("高清全景为预渲染生成<br>正式版在你上传户型后由 Blender 从你的户型几何模型异步渲染生成（约数分钟），生成好会通知你。<br>当前可先看实时 360° 漫游，比例与门窗方位同样准确——这里不拿示例户型的全景冒充你的户型。",
+      "去看实时 360° 漫游",function(){goPano(state.station)});
+    $("hdRoom").innerHTML="高清全景<small>你的户型 · 正式版异步生成</small>";
+    return;
+  }
+  hdHideMsg();
+  hdLoadRoom(state.station);
+}
+function hdBuildRooms(){
+  var box=$("hdRooms");if(!box)return;
+  box.innerHTML=CAM_STATIONS.map(function(st,i){
+    return '<button data-hd="'+i+'" class="'+(i===state.station?"on":"")+'">'+st.name+'</button>';
+  }).join("");
+  box.querySelectorAll("[data-hd]").forEach(function(b){
+    b.addEventListener("click",function(){goHd(parseInt(b.dataset.hd,10))});
+  });
+}
+function hdShowMsg(html,btn,fn){
+  var m=$("hdMsg"),box=$("hdMsgBox");
+  box.innerHTML=html+(btn?'<br><button id="hdMsgBtn">'+btn+'</button>':"");
+  m.className="hd-msg show";
+  if(btn)$("hdMsgBtn").addEventListener("click",fn);
+}
+function hdHideMsg(){$("hdMsg").className="hd-msg"}
+function hdFetchImage(url,onProg){
+  return fetch(url).then(function(r){
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    var total=parseInt(r.headers.get("Content-Length")||"0",10),got=0,chunks=[];
+    var reader=r.body&&r.body.getReader?r.body.getReader():null;
+    if(!reader)return r.text();
+    function step(){
+      return reader.read().then(function(x){
+        if(x.done)return new Blob(chunks).text();
+        chunks.push(x.value);got+=x.value.length;
+        if(onProg&&total)onProg(Math.min(99,Math.round(got/total*100)));
+        return step();
+      });
+    }
+    return step();
+  }).then(function(txt){
+    var m=txt.match(/base64,([A-Za-z0-9+/=]+)/);
+    if(!m)throw new Error("图片数据解析失败");
+    var bin=atob(m[1]),arr=new Uint8Array(bin.length);
+    for(var i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+    var blobUrl=URL.createObjectURL(new Blob([arr],{type:"image/jpeg"}));
+    return new Promise(function(res,rej){
+      var img=new Image();
+      img.onload=function(){res(img)};
+      img.onerror=function(){rej(new Error("图片解码失败"))};
+      img.src=blobUrl;
+    });
+  });
+}
+function hdLoadRoom(i){
+  var st=CAM_STATIONS[i],info=HD_PANO[st.id];
+  $("hdRoom").innerHTML=st.name+" · 高清全景<small>Blender 预渲染 · 与户型几何一致 · 示例户型 · 现代灰调 · 初始"+(info?info.face:"")+"</small>";
+  hd.yaw=0;hd.pitch=0;hd.fov=75;hd.gyroCal=null;
+  if(!info){hdShowMsg("该空间暂无高清全景。","去看实时 360° 漫游",function(){goPano(i)});return}
+  if(hd.cache[st.id]){hdSetTexture(st.id,hd.cache[st.id]);hdPrefetch(i);return}
+  hdShowMsg("正在加载「"+st.name+"」高清全景… <span id=\"hdProg\">0%</span><br><small>单张约 0.6MB，加载后可拖动环视</small>");
+  hd.loading=st.id;
+  hdFetchImage(info.file,function(p){
+    var el=$("hdProg");if(el&&hd.loading===st.id)el.textContent=p+"%";
+  }).then(function(img){
+    hd.cache[st.id]=img;
+    if(state.mode==="hd"&&CAM_STATIONS[state.station].id===st.id&&!state.generic){
+      hdHideMsg();hdSetTexture(st.id,img);hdPrefetch(i);
+    }
+  }).catch(function(err){
+    if(state.mode==="hd"&&CAM_STATIONS[state.station].id===st.id){
+      hdShowMsg("「"+st.name+"」高清全景加载失败（"+err.message+"），网络恢复后可重试。",
+        "重新加载",function(){hdLoadRoom(i)});
+    }
+  });
+}
+function hdPrefetch(i){
+  [i-1,i+1].forEach(function(j){
+    if(j<0||j>=CAM_STATIONS.length)return;
+    var st=CAM_STATIONS[j],info=HD_PANO[st.id];
+    if(!info||hd.cache[st.id]||hd["pre_"+st.id])return;
+    hd["pre_"+st.id]=1;
+    hdFetchImage(info.file).then(function(img){hd.cache[st.id]=img}).catch(function(){});
+  });
+}
+function hdInitGL(){
+  if(hd.gl)return true;
+  var cv=$("hdCanvas"),gl=cv.getContext("webgl",{antialias:true});
+  if(!gl)return false;
+  hd.gl=gl;
+  var vs="attribute vec2 p;varying vec2 v;void main(){v=p;gl_Position=vec4(p,0.,1.);}";
+  var fs=["precision highp float;varying vec2 v;uniform sampler2D t;",
+    "uniform float yaw,pitch,tanF,asp;",
+    "void main(){",
+    " vec3 r=normalize(vec3(v.x*tanF*asp,v.y*tanF,1.));",
+    " float cp=cos(pitch),sp=sin(pitch);",
+    " float a1=r.z*cp-r.y*sp;float b1=r.z*sp+r.y*cp;float c1=-r.x;",
+    " float cy=cos(yaw),sy=sin(yaw);",
+    " float a2=a1*cy-c1*sy;float c2=a1*sy+c1*cy;",
+    " float lon=atan(c2,a2);float lat=asin(clamp(b1,-1.,1.));",
+    " vec2 uv=vec2(.5+lon/6.2831853,.5-lat/3.14159265);",
+    " gl_FragColor=texture2D(t,uv);}"].join("");
+  function sh(type,src){var o=gl.createShader(type);gl.shaderSource(o,src);gl.compileShader(o);return o}
+  var pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,vs));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fs));
+  gl.linkProgram(pr);gl.useProgram(pr);hd.prog=pr;
+  var buf=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  var loc=gl.getAttribLocation(pr,"p");
+  gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  hd.tex=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,hd.tex);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  return true;
+}
+function hdSetTexture(id,img){
+  if(!hdInitGL()){
+    hdShowMsg("当前浏览器不支持 WebGL，无法播放高清全景。","去看实时 360° 漫游",function(){goPano(state.station)});
+    return;
+  }
+  var gl=hd.gl;
+  gl.bindTexture(gl.TEXTURE_2D,hd.tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,img);
+  hd.texId=id;
+  hdResize();hdDraw();
+}
+function hdResize(){
+  var cv=$("hdCanvas");if(!cv||!hd.gl)return;
+  var r=cv.parentNode.getBoundingClientRect(),dpr=Math.min(2,window.devicePixelRatio||1);
+  cv.width=Math.max(2,Math.round(r.width*dpr));
+  cv.height=Math.max(2,Math.round(r.height*dpr));
+  hd.gl.viewport(0,0,cv.width,cv.height);
+  hdDraw();
+}
+function hdDraw(){
+  if(!hd.gl||!hd.texId)return;
+  var gl=hd.gl,cv=$("hdCanvas");
+  gl.uniform1f(gl.getUniformLocation(hd.prog,"yaw"),hd.yaw);
+  gl.uniform1f(gl.getUniformLocation(hd.prog,"pitch"),hd.pitch);
+  gl.uniform1f(gl.getUniformLocation(hd.prog,"tanF"),Math.tan(hd.fov*Math.PI/360));
+  gl.uniform1f(gl.getUniformLocation(hd.prog,"asp"),cv.width/Math.max(1,cv.height));
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+}
+(function(){
+  var view=null;
+  function bind(){
+    view=$("hdView");if(!view||view.dataset.hdBound)return;
+    view.dataset.hdBound="1";
+    view.addEventListener("pointerdown",function(e){
+      if(e.target.closest("button")||e.target.closest(".hd-msg"))return;
+      hd.pointers[e.pointerId]={x:e.clientX,y:e.clientY};
+      view.setPointerCapture(e.pointerId);
+    });
+    view.addEventListener("pointermove",function(e){
+      var p=hd.pointers[e.pointerId];if(!p)return;
+      var ids=Object.keys(hd.pointers);
+      if(ids.length===2){
+        p.x=e.clientX;p.y=e.clientY;
+        var a=hd.pointers[ids[0]],b=hd.pointers[ids[1]];
+        var d=Math.hypot(a.x-b.x,a.y-b.y);
+        if(hd.pinch>0&&d>0){
+          hd.fov=Math.max(35,Math.min(100,hd.fov*hd.pinch/d));hdDraw();
+        }
+        hd.pinch=d;return;
+      }
+      var dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+      var k=hd.fov*Math.PI/180/Math.max(200,view.clientHeight);
+      hd.yaw+=dx*k;
+      hd.pitch=Math.max(-1.35,Math.min(1.35,hd.pitch+dy*k));
+      hdDraw();
+    });
+    function up(e){delete hd.pointers[e.pointerId];hd.pinch=0}
+    view.addEventListener("pointerup",up);
+    view.addEventListener("pointercancel",up);
+    view.addEventListener("wheel",function(e){
+      e.preventDefault();
+      hd.fov=Math.max(35,Math.min(100,hd.fov*(e.deltaY>0?1.1:0.9)));hdDraw();
+    },{passive:false});
+    $("hdResetBtn").addEventListener("click",function(){hd.yaw=0;hd.pitch=0;hd.fov=75;hd.gyroCal=null;hdDraw()});
+    $("hdZoomIn").addEventListener("click",function(){hd.fov=Math.max(35,hd.fov*.85);hdDraw()});
+    $("hdZoomOut").addEventListener("click",function(){hd.fov=Math.min(100,hd.fov*1.18);hdDraw()});
+    $("hdGyroBtn").addEventListener("click",function(){
+      if(hd.gyroOn){hd.gyroOn=false;this.textContent="陀螺仪环视";return}
+      var btn=this;
+      function enable(){
+        hd.gyroOn=true;hd.gyroCal=null;btn.textContent="陀螺仪已开（点关）";
+        toast("陀螺仪环视已开，转动手机环视；方向不对可拖动校正或点回正视角");
+      }
+      if(typeof DeviceOrientationEvent!=="undefined"&&DeviceOrientationEvent.requestPermission){
+        DeviceOrientationEvent.requestPermission().then(function(r){
+          if(r==="granted")enable();else toast("陀螺仪未授权，可拖动环视");
+        }).catch(function(){toast("陀螺仪不可用，可拖动环视")});
+      }else if(typeof DeviceOrientationEvent!=="undefined")enable();
+      else toast("当前设备不支持陀螺仪，可拖动环视");
+    });
+    window.addEventListener("deviceorientation",function(e){
+      if(!hd.gyroOn||state.mode!=="hd"||e.alpha===null)return;
+      if(!hd.gyroCal){hd.gyroCal={a:e.alpha,b:e.beta||0,yaw:hd.yaw,pitch:hd.pitch};return}
+      var da=e.alpha-hd.gyroCal.a;
+      while(da>180)da-=360;while(da<-180)da+=360;
+      hd.yaw=hd.gyroCal.yaw+da*Math.PI/180;
+      var db=(e.beta||0)-hd.gyroCal.b;
+      hd.pitch=Math.max(-1.35,Math.min(1.35,hd.gyroCal.pitch-db*Math.PI/180));
+      hdDraw();
+    });
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bind);
+  else bind();
+})();
 
 /* ================= 第5步 预算引擎 ================= */
 var TIERS=[
