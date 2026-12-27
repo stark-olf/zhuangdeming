@@ -1314,7 +1314,19 @@ var DESIGN_RULES=[
  {id:"visitor_path",rooms:["whole"],level:"experience",min:0,target:0,max:0,unit:"间",source:DESIGN_EXP,profile:"both",weight:12,label:"访客动线不穿卧室/厨房"},
  {id:"entry_sightline",rooms:["whole"],level:"experience",min:null,target:null,max:null,unit:"",source:DESIGN_EXP,profile:"both",weight:8,label:"入户视线首命中"},
  {id:"palette_603010",rooms:["whole"],level:"soft",min:null,target:null,max:null,unit:"%",source:DESIGN_EXP+"（60-30-10 按表面积统计）",profile:"both",weight:8,label:"配色 60-30-10 表面积占比"},
- {id:"color_temp",rooms:["whole"],level:"experience",min:null,target:null,max:500,unit:"K",source:DESIGN_EXP,profile:"both",weight:6,label:"色温分房间、相邻开放差≤500K"}
+ {id:"color_temp",rooms:["whole"],level:"experience",min:null,target:null,max:500,unit:"K",source:DESIGN_EXP,profile:"both",weight:6,label:"色温分房间、相邻开放差≤500K"},
+ {id:"main_lane",rooms:["*"],level:"soft",min:.75,target:.9,max:null,unit:"m",source:"NKBA walkway 36in/案例归纳（主通道瓶颈）",profile:"both",weight:14,label:"房内主通道瓶颈净宽（门→门/门→窗最宽路径）"},
+ {id:"footprint_ratio",rooms:["*"],level:"soft",min:null,target:null,max:null,unit:"%",source:DESIGN_EXP+"（留白率：地面可见比例）",profile:"both",weight:8,label:"家具占地比/留白率"},
+ {id:"window_block",rooms:["*"],level:"experience",min:0,target:0,max:.3,unit:"",source:DESIGN_EXP+"（窗前只放低家具）",profile:"both",weight:8,label:"高家具遮窗宽度比"},
+ {id:"scale_chain",rooms:["living","bedroom","dining"],level:"experience",min:null,target:null,max:null,unit:"",source:DESIGN_EXP+"（尺度链：大件与墙面/房间比例）",profile:"both",weight:8,label:"家具尺度链（沙发/墙、茶几/沙发、床/房宽）"},
+ {id:"alignment",rooms:["*"],level:"experience",min:0,target:.15,max:.6,unit:"m",source:DESIGN_EXP+"（中心线对齐/视觉秩序）",profile:"both",weight:5,label:"主家具中心线对齐偏移"},
+ {id:"dining_passage",rooms:["dining","living"],level:"soft",min:.91,target:1.12,max:null,unit:"m",source:"NKBA seating clearance 36/44in（参考）",profile:"both",weight:10,label:"餐桌通行侧净距（拉椅后有人走过）"},
+ {id:"entry_landing",rooms:["dining","hall","living"],level:"soft",min:.9,target:1.2,max:null,unit:"m",source:DESIGN_EXP+"（玄关落尘区进深）",profile:"both",weight:8,label:"入户落尘净空进深"},
+ {id:"kitchen_counter_total",rooms:["kitchen"],level:"soft",min:3.0,target:4.0,max:null,unit:"m",source:"NKBA 台面总延米约4.0m（参考）",profile:"both",weight:8,label:"厨房台面总延米"},
+ {id:"tv_glare",rooms:["living"],level:"experience",min:null,target:null,max:null,unit:"",source:DESIGN_EXP+"（电视避窗眩光）",profile:"both",weight:6,label:"电视墙避窗眩光"},
+ {id:"storage_distribution",rooms:["whole"],level:"experience",min:null,target:null,max:null,unit:"",source:DESIGN_EXP+"（收纳就近均布）",profile:"both",weight:8,label:"收纳就近分布（功能房覆盖）"},
+ {id:"housework_path",rooms:["whole"],level:"experience",min:0,target:0,max:null,unit:"间",source:DESIGN_EXP+"（家务动线：厨→餐/洗衣晾晒）",profile:"both",weight:8,label:"家务动线不穿卧室"},
+ {id:"night_path",rooms:["whole"],level:"experience",min:null,target:null,max:null,unit:"",source:DESIGN_EXP+"（起夜动线：卧室→卫生间）",profile:"both",weight:8,label:"起夜动线（卧室到卫生间）"}
 ];
 var _ruleMap=null;
 function designRule(id){
@@ -1324,12 +1336,12 @@ function designRule(id){
 /* 家具标准档位库：外廓尺寸（米），放不下换档/换布局，禁止比例缩放 */
 var FURN_CATALOG={
  bed:{label:"床",sizes:[{w:1.2,l:2.0},{w:1.35,l:2.0},{w:1.5,l:2.0},{w:1.8,l:2.0}],h:.55},
- wardrobe:{label:"衣柜",depth:.6,lengths:[.9,1.2,1.5,1.8,2.4],h:2.4},
+ wardrobe:{label:"衣柜",depth:.6,lengths:[.9,1.2,1.5,1.8,2.1,2.4],h:2.4},
  desk:{label:"书桌",sizes:[{w:1.2,d:.6}],h:.75},
- sofa:{label:"沙发",sizes:[{w:2.1,d:.92},{w:2.4,d:.92}],h:.85},
+ sofa:{label:"沙发",sizes:[{w:1.8,d:.88},{w:2.1,d:.92},{w:2.4,d:.92}],h:.85},
  coffeeTable:{label:"茶几",sizes:[{w:1.1,d:.6}],h:.42},
  tvCabinet:{label:"电视柜",sizes:[{w:1.5,d:.4},{w:1.8,d:.4}],h:.45},
- diningTable:{label:"餐桌",sizes:[{w:1.2,d:.75},{w:1.4,d:.8},{w:1.6,d:.9}],h:.75},
+ diningTable:{label:"餐桌",sizes:[{w:1.0,d:.7},{w:1.2,d:.75},{w:1.4,d:.8},{w:1.6,d:.9}],h:.75},
  sideboard:{label:"餐边柜",sizes:[{w:1.6,d:.4}],h:.9},
  shoeCabinet:{label:"鞋柜",depth:.35,lengths:[.9,1.2,1.5],h:1.1},
  vanity:{label:"洗漱台",widths:[.6,.7,.8,.9],depth:.5,h:.85},
@@ -1671,7 +1683,7 @@ function _mkCheck(ruleId,measured,threshold,status,detail){
   if(st==="fail"&&rule.profile==="new"&&DESIGN_PROFILE!=="new_build_2025"){
     st="warn";detail=(detail?detail+"；":"")+"新规对照（既有房档案不判违规，新建档案判 fail）";
   }
-  if(st==="fail"&&rule.level==="experience")st="warn";
+  if(st==="fail"&&(rule.level==="experience"||rule.level==="soft"))st="warn";
   return {id:ruleId+"#"+(++_checkSeq),ruleId:ruleId,label:rule.label,
     measured:(measured==null?null:_r2(measured)),unit:rule.unit,
     threshold:threshold,level:rule.level,source:rule.source,
@@ -1815,18 +1827,191 @@ function _quickFatal(room,items){
   });
   return n;
 }
+
+/* ---------- 设计思维通用评估（任意户型）：主通道瓶颈/留白/遮窗/尺度链/对齐 ----------
+   依据 design-thinking-research.md。light 模式（卧室海量候选）只算廉价项，
+   主通道栅格只在完整候选上算，避免性能爆炸。 */
+function _laneBottleneck(room,items){
+  var type=designRoomType(room);
+  if(type==="bath"||type==="corridor"||type==="hall"||type==="kitchen"||type==="balcony")return null; /* 厨房看工作通道、阳台看柜前净距，不重复计主通道 */
+  var ops=_roomOpenings(room),doors=[],wins=[];
+  _SIDES.forEach(function(side){
+    ops[side].forEach(function(e){
+      var c=openingCenter(e.opening);
+      var inward=side==="N"?[0,1]:side==="S"?[0,-1]:side==="W"?[1,0]:[-1,0];
+      var off=isWinKind(e.opening.kind)?.8:.45;
+      var pt=[_clamp(c[0]+inward[0]*off,room.x0+.1,room.x1-.1),
+              _clamp(c[1]+inward[1]*off,room.y0+.1,room.y1-.1)];
+      if(isWinKind(e.opening.kind))wins.push(pt);else doors.push(pt);
+    });
+  });
+  if(!doors.length)return null;
+  var targets=doors.length>1?doors.slice(1):(wins.length?wins:null);
+  var W=room.x1-room.x0,D=room.y1-room.y0,cell=.18;
+  var nx=Math.max(2,Math.min(48,Math.round(W/cell))),
+      ny=Math.max(2,Math.min(48,Math.round(D/cell)));
+  var cw=W/nx,ch=D/ny,obs=[];
+  items.forEach(function(it){if(!it.zone&&!it.parent)obs.push(it.rect)});
+  var openingPts=doors.concat(wins);
+  function clearance(x,y){
+    var m=Math.min(x-room.x0,room.x1-x,y-room.y0,room.y1-y);
+    for(var q=0;q<openingPts.length;q++){
+      if(Math.hypot(x-openingPts[q][0],y-openingPts[q][1])<.65){m=9;break}
+    }
+    for(var i=0;i<obs.length;i++){
+      var r=obs[i];
+      var dx=Math.max(r[0]-x,x-r[2],0),dy=Math.max(r[1]-y,y-r[3],0);
+      var d=(dx===0&&dy===0)?0:Math.hypot(dx,dy);
+      if(d<m)m=d;if(m<=0)break;
+    }
+    return m;
+  }
+  var N=nx*ny,clear=new Float32Array(N),blocked=new Uint8Array(N);
+  for(var gy=0;gy<ny;gy++)for(var gx=0;gx<nx;gx++){
+    var x=room.x0+(gx+.5)*cw,y=room.y0+(gy+.5)*ch,idx=gy*nx+gx;
+    clear[idx]=clearance(x,y);
+    if(clear[idx]<.06)blocked[idx]=1;
+  }
+  function cellOf(pt){
+    var gx=_clamp(Math.floor((pt[0]-room.x0)/cw),0,nx-1),
+        gy=_clamp(Math.floor((pt[1]-room.y0)/ch),0,ny-1);
+    if(!blocked[gy*nx+gx])return gy*nx+gx;
+    for(var r=1;r<6;r++)for(var dy=-r;dy<=r;dy++)for(var dx=-r;dx<=r;dx++){
+      var ax=gx+dx,ay=gy+dy;
+      if(ax>=0&&ay>=0&&ax<nx&&ay<ny&&!blocked[ay*nx+ax])return ay*nx+ax;
+    }
+    return gy*nx+gx;
+  }
+  var start=cellOf(doors[0]);
+  var targetSet={};
+  if(targets)targets.forEach(function(pt){targetSet[cellOf(pt)]=1});
+  else{
+    var farIdx=start,farD=-1;
+    for(var fi=0;fi<N;fi++){
+      if(blocked[fi]||clear[fi]<.32)continue;
+      var fx=room.x0+((fi%nx)+.5)*cw,fy=room.y0+(((fi/nx)|0)+.5)*ch;
+      var fd=Math.hypot(fx-doors[0][0],fy-doors[0][1]);
+      if(fd>farD){farD=fd;farIdx=fi}
+    }
+    if(farIdx!==start){targets=[doors[0]];targetSet[farIdx]=1}
+  }
+  /* 最宽路径（maximin Dijkstra）：瓶颈 = 路径上最小净空×2 */
+  var best=new Float32Array(N),done=new Uint8Array(N);
+  for(var i=0;i<N;i++)best[i]=-1;
+  best[start]=9;
+  var heap=[start],farthest=start;
+  function hpush(v){heap.push(v);var c=heap.length-1;
+    while(c>0){var par=(c-1)>>1;
+      if(best[heap[par]]>=best[heap[c]])break;
+      var t=heap[par];heap[par]=heap[c];heap[c]=t;c=par}}
+  function hpop(){var top=heap[0],last=heap.pop();
+    if(heap.length){heap[0]=last;var c=0;
+      for(;;){var l=2*c+1,r=l+1,m=c;
+        if(l<heap.length&&best[heap[l]]>best[heap[m]])m=l;
+        if(r<heap.length&&best[heap[r]]>best[heap[m]])m=r;
+        if(m===c)break;var t=heap[m];heap[m]=heap[c];heap[c]=t;c=m}}
+    return top}
+  while(heap.length){
+    var cur=hpop();
+    if(done[cur])continue;
+    done[cur]=1;farthest=cur;
+    var bv=best[cur];
+    if(targets&&targetSet[cur]&&cur!==start)
+      return Math.min(2.4,bv*2);
+    var cx=cur%nx,cy=(cur/nx)|0;
+    var nb=[[1,0],[-1,0],[0,1],[0,-1]];
+    for(var k=0;k<4;k++){
+      var ax2=cx+nb[k][0],ay2=cy+nb[k][1];
+      if(ax2<0||ay2<0||ax2>=nx||ay2>=ny)continue;
+      var ni=ay2*nx+ax2;
+      if(blocked[ni]||done[ni])continue;
+      var v=Math.min(bv,clear[ni]);
+      if(v>best[ni]){best[ni]=v;hpush(ni)}
+    }
+  }
+  if(targets)return 0; /* 通道被家具切断 */
+  return Math.min(2.4,(best[farthest]||0)*2);
+}
+var _FOOTPRINT_BAND={living:[.16,.42],bedroom:[.28,.58],dining:[.14,.42],
+  kitchen:[.30,.68],bath:[.28,.62],study:[.14,.46],balcony:[.08,.48],
+  hall:[0,.35],corridor:[0,.05],other:[0,.5]};
+var _laneDeferred=false;
+function _thinkingEval(room,items,light){
+  var checks=[],pen=0,type=designRoomType(room);
+  var area=(room.x1-room.x0)*(room.y1-room.y0);
+  var foot=0;
+  items.forEach(function(it){
+    if(!it.zone&&!it.parent)
+      foot+=(it.rect[2]-it.rect[0])*(it.rect[3]-it.rect[1]);
+  });
+  var ratio=area>0?foot/area:0,band=_FOOTPRINT_BAND[type]||[0,.5];
+  light||checks.push(_mkCheck("footprint_ratio",ratio*100,
+    "占地 "+Math.round(band[0]*100)+"–"+Math.round(band[1]*100)+"%",
+    (ratio>=band[0]-.02&&ratio<=band[1]+.02)?"pass":"warn",
+    "家具占地 "+(ratio*100).toFixed(0)+"%，留白 "+((1-ratio)*100).toFixed(0)+"%"));
+  pen+=_trap(ratio,band[0]-.08,band[0],band[1],band[1]+.14,4);
+  if(light)return {checks:checks,penalty:pen};
+  /* 高家具遮窗 */
+  var ops=_roomOpenings(room),winTotal=0,blockedW=0;
+  _SIDES.forEach(function(side){
+    ops[side].forEach(function(e){
+      if(!isWinKind(e.opening.kind))return;
+      winTotal+=e.to-e.from;
+      items.forEach(function(it){
+        if(it.zone||it.parent||it.side!==side)return;
+        var tall=it.h>=1.1||(e.opening.kind==="floorWin"&&it.h>=.8);
+        if(!tall)return;
+        var along=(side==="N"||side==="S")?[it.rect[0]-room.x0,it.rect[2]-room.x0]
+                                         :[it.rect[1]-room.y0,it.rect[3]-room.y0];
+        blockedW+=Math.max(0,Math.min(along[1],e.to)-Math.max(along[0],e.from));
+      });
+    });
+  });
+  if(winTotal>.2){
+    var br=Math.min(1,blockedW/winTotal);
+    light||checks.push(_mkCheck("window_block",br,"≤30%",
+      br<=.3?"pass":"warn",
+      br<=.01?"高家具不遮窗":"高家具遮窗约 "+Math.round(br*100)+"%（窗前宜放低家具）"));
+    pen+=br*9;
+  }
+  /* 主家具中心线对齐（沿墙轴向与房间中心偏移） */
+  var main=items.filter(function(i){return i.cls==="main"&&!i.zone})[0];
+  if(main&&(type==="living"||type==="bedroom"||type==="dining")){
+    var mc=rectC(main.rect),rc=[(room.x0+room.x1)/2,(room.y0+room.y1)/2];
+    var horiz=(main.rect[2]-main.rect[0])>=(main.rect[3]-main.rect[1]);
+    var off=Math.abs(horiz?mc[0]-rc[0]:mc[1]-rc[1]);
+    /* 卧室床偏置给衣柜/书桌让位是合理设计，对齐权重减半 */
+    light||checks.push(_mkCheck("alignment",off,"≤45cm 为佳",
+      off<=.45?"pass":"warn",
+      main.label+"中心与房间中心偏移 "+cm(off)));
+    pen+=_trap(off,null,null,.45,1.2,type==="bedroom"?3:6);
+  }
+  if(!light&&!_laneDeferred){
+    var lane=_laneBottleneck(room,items);
+    if(lane!=null){
+      checks.push(_rangeCheck("main_lane",lane,.6,.9,null,null,
+        "≥75cm（目标≥90cm）",
+        lane<=0?"主通道被家具切断":"门→门/门→窗瓶颈净宽 "+cm(lane)));
+      pen+=lane<=0?18:_trap(lane,.6,.9,1.6,2.5,7);
+    }
+  }
+  return {checks:checks,penalty:pen};
+}
 function _finishCandidate(room,cand,typeChecks,typePenalty,light){
+  cand._typeChecks=typeChecks;cand._typePen=typePenalty;cand._room=room;
   if(light){
     cand.checks=[];cand.hardFails=[];
     cand.fatalFails=_quickFatal(room,cand.items);
     cand._raw=100-cand.fatalFails*25-typePenalty
+      -_thinkingEval(room,cand.items,true).penalty
       -_legacyPenalty(room,cand.items);
     cand.score=_clamp(Math.round(cand._raw*10)/10,0,100);
     return cand;
   }
   var g=_genericChecks(room,cand.items);
-  cand.checks=g.checks.concat(typeChecks);
-  cand._raw=100-g.penalty-typePenalty-_legacyPenalty(room,cand.items);
+  var th=_thinkingEval(room,cand.items,false);
+  cand.checks=g.checks.concat(typeChecks).concat(th.checks);
+  cand._raw=100-g.penalty-typePenalty-th.penalty-_legacyPenalty(room,cand.items);
   cand.score=_clamp(Math.round(cand._raw*10)/10,0,100);
   cand.hardFails=cand.checks.filter(function(c){
     return c.level==="hard"&&c.status==="fail"}).map(function(c){return c.id});
@@ -1917,6 +2102,15 @@ function _bedroomEval(room,items,meta,light){
   pen+=(headWin>=.1?25:0)+(headDoor?15:(headWallDoor?12:0))
     +(headWin<.1&&headWallWin?12:0)+(footDoor?10:0)
     +(headOk?-3:0); /* 床头靠实墙奖励，靠窗/门墙重罚 */
+  /* 衣柜开门包络：柜前50cm与床/书桌重叠=开门打架（静态净距之外） */
+  var swingZone=_placeOnWall(room,ward.side,meta.wardOffset,meta.wardLen,.6+.5);
+  var swingHit=items.some(function(it){
+    return (it.role==="bed"||it.role==="desk")
+      &&rectOverlap(it.rect,swingZone)>.02});
+  pen+=swingHit?7:0;
+  /* 床宽/房间短边尺度链 */
+  var shortSide=Math.min(room.x1-room.x0,room.y1-room.y0);
+  pen+=_trap(meta.bedW/shortSide,.35,.45,.62,.75,5);
   var wardWin=_windowOverlapOnWall(room,ward.side,meta.wardOffset,meta.wardLen);
   light||checks.push(_rangeCheck("wardrobe_window",wardWin,null,null,0,.01,"=0cm",
     wardWin>.01?"衣柜遮窗 "+cm(wardWin):"衣柜不遮窗"));
@@ -1925,7 +2119,7 @@ function _bedroomEval(room,items,meta,light){
   var area=(room.x1-room.x0)*(room.y1-room.y0);
   var targetW=area>=14?1.8:area>=10?1.5:area>=8?1.35:1.2;
   pen+=Math.abs(meta.bedW-targetW)*30;
-  pen-=meta.wardLen*1.2; /* 收纳量奖励 */
+  pen-=meta.wardLen*3.2; /* 收纳量奖励（就近收纳优先于留白） */
   if(desk){
     var chairGap=_clearDir(room,desk.rect,_oppSide(desk.side),
       _obstacles(items,["desk"]));
@@ -2358,6 +2552,7 @@ function _pathPoint(path,s){
   return path.pts[path.pts.length-1];
 }
 function _genKitchen(room){
+  _laneDeferred=true;
   var cands=[],ops=_roomOpenings(room);
   var doorC=null,winC=null;
   _SIDES.forEach(function(s){
@@ -2477,6 +2672,15 @@ function _genKitchen(room){
           pen+=(sinkWin<.9?-8:12)+(stoveWin>.9?0:8);
           /* 水槽窗下强偏好、灶台避窗 */
           if(_rectDist(fridgeRect,[stoveP[0]-.3,stoveP[1]-.25,stoveP[0]+.3,stoveP[1]+.25])<.3)pen+=6;
+          /* 台面总延米 + 冰箱落手（NKBA） */
+          var counterTotal=runs.reduce(function(sum,r){
+            return sum+Math.max(r.rect[2]-r.rect[0],r.rect[3]-r.rect[1])},0);
+          checks.push(_rangeCheck("kitchen_counter_total",counterTotal,2.4,4.0,null,null,
+            "≥4.0m（小厨房≥3.0m）","台面总延米 "+counterTotal.toFixed(2)+"m"));
+          pen+=_trap(counterTotal,2.4,4.0,6,8,7);
+          var fridgeLanding=Math.min.apply(null,runs.map(function(r){
+            return _rectDist(fridgeRect,r.rect)}));
+          pen+=fridgeLanding<=.1?-2:_trap(fridgeLanding,null,null,.6,1.5,5);
           pen+=tpl.type==="L型"?-8:(tpl.type==="U型"?-4:
             (tpl.type==="双排型"?-2:6)); /* L型双面台面优于一字 */
           var cand={id:"kitchen-"+tpl.type+"-"+tpl.walls.join("")+"-"+stoveFrac+"-"+fside+_r2(foff),
@@ -2491,7 +2695,8 @@ function _genKitchen(room){
       });
     });
   });
-  return cands.length?cands:[_emptyCandidate(room,"厨房放不下标准台面")];
+  _laneDeferred=false;
+  return cands.length?_refineTop(cands,80):[_emptyCandidate(room,"厨房放不下标准台面")];
 }
 
 /* ---------- 客厅候选：沙发墙×档位，电视对墙，茶几由座位组生成 ---------- */
@@ -2517,11 +2722,15 @@ function _freeSegmentOffsets(room,side,len){
     return o>=-.01&&o<=wallLen-len+.01});
 }
 function _genLiving(room){
+  _laneDeferred=true;
   var cands=[],area=(room.x1-room.x0)*(room.y1-room.y0);
   _SIDES.forEach(function(sofaSide){
     var wallLen=_wallLen(room,sofaSide);
     FURN_CATALOG.sofa.sizes.filter(function(ss){
-      return area>=14?ss.w>=2.4:true;
+      /* 尺度自适应：小客厅窄沙发、大客厅不用小沙发刷净距分 */
+      if(area<11)return ss.w<=2.1;
+      if(area>=17)return ss.w>=2.1;
+      return true;
     }).forEach(function(ss){
       if(ss.w>wallLen-.2)return;
       var sofaOffs=_dedupeNums([(wallLen-ss.w)/2,0,wallLen-ss.w]
@@ -2560,6 +2769,22 @@ function _genLiving(room){
         var coffee=_item("coffeeTable","茶几 1.1×0.6m",coffeeRect,"center",false,"accent");
         var items=[sofa,tv,coffee];
         var variants=[items];
+        /* 大客厅座位组：沙发端部垂直休闲椅（围合感/焦点），放不下自动被硬校验淘汰 */
+        if(area>=13){
+          var chairRect;
+          if(sofaSide==="N"||sofaSide==="S"){
+            var cy2=(sofaSide==="N")?sofa.rect[3]+.55:sofa.rect[1]-1.2;
+            chairRect=[sofa.rect[2]+.25,cy2,sofa.rect[2]+.9,cy2+.65];
+            if(chairRect[2]>room.x1-.1)
+              chairRect=[sofa.rect[0]-.9,cy2,sofa.rect[0]-.25,cy2+.65];
+          }else{
+            var cx2=(sofaSide==="W")?sofa.rect[2]+.55:sofa.rect[0]-1.2;
+            chairRect=[cx2,sofa.rect[3]+.25,cx2+.65,sofa.rect[3]+.9];
+            if(chairRect[3]>room.y1-.1)
+              chairRect=[cx2,sofa.rect[1]-.9,cx2+.65,sofa.rect[1]-.25];
+          }
+          variants.push(items.concat([_item("chair","休闲椅",chairRect,"center",false,"accent")]));
+        }
         if(Math.max(room.x1-room.x0,room.y1-room.y0)>=6){
           var horiz=(room.x1-room.x0)>=(room.y1-room.y0);
           var tc=horiz?[room.x0+(room.x1-room.x0)*.22,(room.y0+room.y1)/2]
@@ -2579,18 +2804,42 @@ function _genLiving(room){
           var tvInch=Math.round(viewing/1.8/.0254/5)*5;
           checks.push(_mkCheck("tv_viewing",viewing,"约1.5–2.5倍对角线","pass",
             "观看距离 "+viewing.toFixed(2)+"m，反推推荐电视约 "+tvInch+" 吋"));
-          pen+=viewing<1.8?8:viewing>4?4:0;
+          pen+=_trap(viewing,1.8,2.3,3.5,4.6,7);
+          /* 尺度链：沙发占墙比（约2/3）、茶几/沙发比（约1/2–2/3） */
+          var sofaWallRatio=ss.w/wallLen,coffeeRatio=1.1/ss.w;
+          checks.push(_mkCheck("scale_chain",sofaWallRatio,
+            "沙发占墙约55–80%",
+            (sofaWallRatio>=.5&&sofaWallRatio<=.85)?"pass":"warn",
+            "沙发占"+_SIDE_NAME[sofaSide]+" "+Math.round(sofaWallRatio*100)
+            +"%，茶几/沙发长 "+Math.round(coffeeRatio*100)+"%"));
+          pen+=_trap(sofaWallRatio,.42,.55,.8,.95,6)
+              +_trap(coffeeRatio,.42,.48,.66,.8,4);
+          /* 电视眩光：窗在电视墙（逆光）或沙发墙（正对反光） */
+          var tvWin=_roomOpenings(room)[tvSide].some(function(e){
+            return isWinKind(e.opening.kind)});
+          var sofaWinWall=_roomOpenings(room)[sofaSide].some(function(e){
+            return isWinKind(e.opening.kind)});
+          checks.push(_mkCheck("tv_glare",null,"电视墙与窗垂直为佳",
+            (!tvWin&&!sofaWinWall)?"pass":"warn",
+            tvWin?"电视背窗逆光，建议遮光帘":sofaWinWall
+              ?"窗正对屏幕易反光，建议纱帘":"电视墙与窗面关系良好"));
+          pen+=(tvWin?7:0)+(sofaWinWall?5:0);
+          /* 沙发-电视中心对齐 */
+          var axisOff=Math.abs((sofaSide==="N"||sofaSide==="S")
+            ?sofaC[0]-rectC(tv.rect)[0]:sofaC[1]-rectC(tv.rect)[1]);
+          pen+=_trap(axisOff,null,null,.2,.8,5);
           var sofaWin=_windowOverlapOnWall(room,sofaSide,off,ss.w);
           var sofaOpen=_roomOpenings(room)[sofaSide].filter(function(e){
             return !isWinKind(e.opening.kind)
               &&Math.min(off+ss.w,e.to)-Math.max(off,e.from)>.05}).length;
           pen+=sofaWin*4+sofaOpen*12;
-          pen-=ss.w*1.5;
+          pen-=ss.w*2.6;
           pen+=Math.abs(tvOpt.off-tvOpt.align)*4+(tvOpt.len<1.8?2:0);
           var cand={id:"living-"+sofaSide+"-"+ss.w+"-"+_r2(off)
               +"-tv"+tvOpt.len+"-"+_r2(tvOpt.off)+"-"+vi,
             name:"沙发"+_SIDE_NAME[sofaSide]+ss.w+"m·电视"+_SIDE_NAME[tvSide]
-              +(vi?"·含餐桌":""),
+              +(vitems.some(function(i){return i.role==="chair"})?"·休闲椅":"")
+              +(vitems.some(function(i){return i.role==="diningTable"})?"·含餐桌":""),
             items:vitems,metrics:{sofaCoffee:_r2(gap),coffeeTv:_r2(coffeeTv),
               viewing:_r2(viewing),tvInch:tvInch}};
           cands.push(_finishCandidate(room,cand,checks,pen));
@@ -2599,11 +2848,13 @@ function _genLiving(room){
       });
     });
   });
-  return cands.length?cands:[_emptyCandidate(room,"客厅放不下标准沙发档位")];
+  _laneDeferred=false;
+  return cands.length?_refineTop(cands,80):[_emptyCandidate(room,"客厅放不下标准沙发档位")];
 }
 
 /* ---------- 餐厅候选：餐桌档位/朝向/位置网格×鞋柜×餐边柜 ---------- */
 function _genDining(room){
+  _laneDeferred=true;
   var cands=[],ops=_roomOpenings(room);
   var entrySide=null,entryEntry=null;
   _SIDES.forEach(function(s){ops[s].forEach(function(e){
@@ -2634,7 +2885,9 @@ function _genDining(room){
       if(shoe&&board&&rectOverlap(shoe.rect,board.rect)>.001)return;
       var diningArea=(room.x1-room.x0)*(room.y1-room.y0);
       FURN_CATALOG.diningTable.sizes.filter(function(ts){
-        return diningArea<8?ts.w<=1.4:ts.w>=1.4;
+        if(diningArea<6.5)return ts.w<=1.2;
+        if(diningArea<9)return ts.w<=1.4;
+        return ts.w>=1.4;
       }).forEach(function(ts){
         [[ts.w,ts.d],[ts.d,ts.w]].forEach(function(dim){
           /* 位置剪枝：只试净距目标位/居中位/靠墙卡座位，不做全网格 */
@@ -2674,6 +2927,47 @@ function _genDining(room){
               var pen=benchSides.length*8;
               judged.forEach(function(d){
                 pen+=_trap(sides[d],.75,.9,1.5,2.5,3.5)});
+              /* 通行侧分级：朝向门洞的一侧按拉椅后有人走过（NKBA 44in） */
+              var passageSides=["W","E","N","S"].filter(function(d){
+                return _doorOnWall(room,d).length>0&&sides[d]>=.05});
+              if(passageSides.length){
+                var pMin=Math.min.apply(null,passageSides.map(function(d){return sides[d]}));
+                checks.push(_rangeCheck("dining_passage",pMin,.75,1.12,null,null,
+                  "通行侧≥91cm（目标112cm）",
+                  "朝门通行侧 "+passageSides.join("/")+" 最小 "+cm(pMin)
+                  +"（拉椅后走人）"));
+                pen+=_trap(pMin,.75,1.12,1.7,2.5,9);
+              }
+              /* 每人桌边 ≥60cm：长边座位数反推 */
+              var longEdge=Math.max(dim[0],dim[1]);
+              var seatsPerSide=Math.max(1,Math.floor(longEdge/.6));
+              var perSeat=longEdge/seatsPerSide;
+              pen+=perSeat<.6?4:0;
+              /* 玄关落尘净空：入户门内门洞宽范围无家具进深 */
+              if(entrySide&&entryEntry){
+                var landingRect,depthTo;
+                if(entrySide==="W")landingRect=[room.x0,room.y0+entryEntry.from,room.x1,room.y0+entryEntry.to];
+                else if(entrySide==="E")landingRect=[room.x0,room.y0+entryEntry.from,room.x1,room.y0+entryEntry.to];
+                else landingRect=[room.x0+entryEntry.from,room.y0,room.x0+entryEntry.to,room.y1];
+                var clearDepth=9;
+                items.forEach(function(it){
+                  if(it.zone||it.parent)return;
+                  var ovX=Math.min(it.rect[2],landingRect[2])-Math.max(it.rect[0],landingRect[0]);
+                  var ovY=Math.min(it.rect[3],landingRect[3])-Math.max(it.rect[1],landingRect[1]);
+                  if(ovX<=.02||ovY<=.02)return;
+                  var d=entrySide==="W"?it.rect[0]-room.x0
+                       :entrySide==="E"?room.x1-it.rect[2]
+                       :entrySide==="N"?it.rect[1]-room.y0
+                       :room.y1-it.rect[3];
+                  if(d<clearDepth)clearDepth=d;
+                });
+                if(clearDepth>8)clearDepth=entrySide==="W"||entrySide==="E"
+                  ?room.x1-room.x0:room.y1-room.y0;
+                checks.push(_rangeCheck("entry_landing",clearDepth,.75,1.2,null,null,
+                  "≥90cm（目标120cm）",
+                  "入户门内落尘/换鞋净空进深 "+cm(clearDepth)));
+                pen+=_trap(clearDepth,.75,1.2,2,3,8);
+              }
               /* 餐桌长边与房间长向一致优先（近方形房间默认横放） */
               var roomW=room.x1-room.x0,roomD=room.y1-room.y0;
               var preferHoriz=roomW>=roomD*.9;
@@ -2696,7 +2990,8 @@ function _genDining(room){
       });
     });
   });
-  return cands.length?cands:[_emptyCandidate(room,"餐厅放不下标准餐桌档位")];
+  _laneDeferred=false;
+  return cands.length?_refineTop(cands,80):[_emptyCandidate(room,"餐厅放不下标准餐桌档位")];
 }
 
 /* ---------- 阳台/过道/书房/其他 ---------- */
@@ -2781,6 +3076,19 @@ function _genOther(room){
   }
   return cands;
 }
+/* 候选多的房间先廉价排名，只对前 N 名算主通道栅格（性能） */
+function _refineTop(cands,n){
+  if(cands.length<=n)return cands;
+  var sorted=cands.slice().sort(function(a,b){
+    return ((a.fatalFails||0)-(b.fatalFails||0))||((b._raw||0)-(a._raw||0))});
+  var top=sorted.slice(0,n),rest=sorted.slice(n);
+  _laneDeferred=false;
+  top=top.map(function(c){
+    var full={id:c.id,name:c.name,items:c.items,metrics:c.metrics,_meta:c._meta};
+    return _finishCandidate(c._room,full,c._typeChecks||[],c._typePen||0);
+  });
+  return top.concat(rest);
+}
 function _genCandidates(room){
   var type=designRoomType(room);
   if(type==="bedroom")return _genBedroom(room);
@@ -2859,7 +3167,7 @@ function _wholeHome(roomResults){
     (storageRatio>=.08&&storageRatio<=.15)?"pass":"warn",
     "柜体占地 "+storageArea.toFixed(1)+"㎡ / 套内 "+totalArea.toFixed(1)
     +"㎡ = "+(storageRatio*100).toFixed(1)+"%，柜体延米约 "+storageLen.toFixed(1)+"m"));
-  pen+=_trap(storageRatio,.08,.10,.15,.20,12);
+  pen+=_trap(storageRatio,.08,.10,.12,.17,12);
   /* 访客动线：入户→客厅/餐厅/阳台/卫生间不穿卧室/厨房 */
   var entryRoom=null;
   OPENINGS.forEach(function(o){
@@ -2961,6 +3269,73 @@ function _wholeHome(roomResults){
     tempBad.length?"warn":"pass",
     tempBad.length?tempBad.join("；"):"分房间色温见 tempByRoom，相邻开放空间差≤500K"));
   pen+=tempBad.length*4;
+  /* 收纳就近分布：功能房有无就近收纳 */
+  var funcRooms=ROOMS.filter(function(r){
+    return ["bedroom","living","dining","kitchen","bath","balcony","study"]
+      .indexOf(designRoomType(r))>=0});
+  var withStorage=funcRooms.filter(function(r){
+    var res=roomResults[r.id];
+    return res&&res.candidate.items.some(function(it){return it.storage&&!it.zone});
+  });
+  var distRatio=funcRooms.length?withStorage.length/funcRooms.length:1;
+  checks.push(_mkCheck("storage_distribution",distRatio,"功能房全覆盖为佳",
+    distRatio>=.85?"pass":"warn",
+    "有就近收纳的功能房 "+withStorage.length+"/"+funcRooms.length
+    +(funcRooms.length-withStorage.length
+      ?"，缺收纳："+funcRooms.filter(function(r){
+          return withStorage.indexOf(r)<0}).map(function(r){return r.name}).join("、")
+      :"")));
+  pen+=_trap(distRatio,.5,.85,1.01,1.1,7);
+  /* 家务动线：厨房→餐厅、厨房→阳台（洗衣晾晒）不穿卧室 */
+  function pathThroughBad(fromType,toType){
+    var from=ROOMS.filter(function(r){return designRoomType(r)===fromType})[0];
+    var to=ROOMS.filter(function(r){return designRoomType(r)===toType})[0];
+    if(!from||!to||from.id===to.id)return null;
+    var path=adjacencyPath(ROOMS,OPENINGS,from.id,to.id);
+    if(!path)return {bad:1,detail:from.name+"→"+to.name+" 不可达"};
+    var through=path.slice(1,-1).filter(function(id){
+      var r=ROOMS.filter(function(x){return x.id===id})[0];
+      return r&&designRoomType(r)==="bedroom"});
+    return {bad:through.length,detail:from.name+"→"+to.name+" "
+      +path.map(function(id){
+        var r=ROOMS.filter(function(x){return x.id===id})[0];
+        return r?r.name:id}).join("→")};
+  }
+  var hw=[pathThroughBad("kitchen","dining"),
+          pathThroughBad("kitchen","balcony")].filter(Boolean);
+  var hwBad=hw.reduce(function(s,x){return s+x.bad},0);
+  checks.push(_mkCheck("housework_path",hwBad,"=0 间",
+    hwBad?"warn":"pass",
+    hw.map(function(x){return x.detail}).join("；")
+    ||"无厨房/阳台数据"));
+  pen+=hwBad*8;
+  /* 起夜动线：每间卧室到最近卫生间，穿其他卧室或过远警告 */
+  var nightBad=[],nightDetail=[];
+  ROOMS.filter(function(r){return designRoomType(r)==="bedroom"}).forEach(function(bed){
+    var baths=ROOMS.filter(function(r){return designRoomType(r)==="bath"});
+    var bestPath=null;
+    var bestCost=1e9;
+    baths.forEach(function(b){
+      var path=adjacencyPath(ROOMS,OPENINGS,bed.id,b.id);
+      if(!path)return;
+      var th=path.slice(1,-1).filter(function(id){
+        var r=ROOMS.filter(function(x){return x.id===id})[0];
+        return r&&designRoomType(r)==="bedroom"}).length;
+      var cost=th*10+path.length;
+      if(cost<bestCost){bestCost=cost;bestPath=path}
+    });
+    if(!bestPath){nightBad.push(bed.name+"到卫生间不可达");return}
+    var through=bestPath.slice(1,-1).filter(function(id){
+      var r=ROOMS.filter(function(x){return x.id===id})[0];
+      return r&&designRoomType(r)==="bedroom"});
+    nightDetail.push(bed.name+"→卫生间 "+(bestPath.length-1)+" 步");
+    if(through.length)nightBad.push(bed.name+"起夜穿其他卧室");
+    else if(bestPath.length-1>3)nightBad.push(bed.name+"起夜路径偏长");
+  });
+  checks.push(_mkCheck("night_path",nightBad.length,"不穿其他卧室",
+    nightBad.length?"warn":"pass",
+    nightDetail.join("；")+(nightBad.length?"；"+nightBad.join("、"):"")));
+  pen+=nightBad.length*7;
   var scoreSum=0,areaSum=0;
   ROOMS.forEach(function(room){
     var res=roomResults[room.id];if(!res)return;
