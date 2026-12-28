@@ -583,7 +583,7 @@ table.bill .sub{color:var(--muted);font-size:12.5px}
         <tr><td>360° 实景拖动</td><td>真 360° 无死角：站在每间房的求解机位上，由同一套几何场景（解析坐标 + 设计布局）实时渲染，水平可无限转圈、上下俯仰看天花与地面，比例天然与户型数据一致——客餐厅转到西墙能看到入户门与鞋柜那一排。Three.js 实时渲染，换风格、改布局立刻生效，不用等离线渲染。旧 AI 宽幅图降级为「效果参考」，明确标注比例仅供参考，不再冒充实景。另有「俯瞰图」几何剖切俯瞰，任意户型（含识别户型）都有，比例准确</td></tr>
         <tr><td>真实户型图识别</td><td>纯前端图像处理流水线：背景明暗判定→定位户型主体包围盒（去尺寸线/数字/水印/北向标，边缘裁剪不切非矩形户型的南北翼）→自适应二值化→形态学去噪→墙体线段检测（长线段累积，近似 Hough）→房间分割（墙线网格 + 填充色同色合并，阳台/过道被窗框线切分自动拼回，L 形过道拆矩形块）→文字识别 OCR 读房间名与面积标注（浏览器原生 TextDetector 优先，否则懒加载开源 Tesseract.js 中英语言包；主体裁剪放大后灰度+自适应二值化双路识别取并集，词典模糊匹配含次卧1/2 编号，标签按位置落入房间命名，标注面积与几何面积对照、按中位数比值自动校准比例（遮挡误读的标注自动排除））→颜色+几何猜类型仅作 OCR 没读到时的兜底→门窗洞口推断（墙段缺口、门扇弧线、外墙与凹口墙亮段找入户门/飘窗，彩色标记遮挡降置信度）→与解析引擎同一数据模型。支持深色背景、彩色填充、带尺寸标注的平台截图；置信度低处标黄，用户拖墙线、改类型、增删门窗、合并拆分修正后，全流程（娃娃屋、360°、风格、预算）按识别户型重建。零付费接口，图片不离开浏览器；首次 OCR 需下载约 9MB 开源语言包与引擎（之后浏览器缓存，正式版可自托管）</td>
         <tr><td>照片级渲染</td><td>Three.js 实时渲染 + 自研后期管线：HDR 渲染目标、Bloom 辉光（灯具/窗光溢出）、SMAA-lite 抗锯齿、轻微景深、暗角与胶片颗粒、ACES 色彩分级；地面平面反射倒影家具与窗光，镜面/玻璃/金属走环境反射，阳台窗斜射体积光束带尘埃感，法线贴图与翻倍纹理分辨率。移动端自动分档，照片级 / 流畅可手动切换，拖动帧率优先自动降档</td></tr>
-        <tr><td>预算引擎</td><td>纯自研算量逻辑：面积、块数、延米逐项计算，零外部依赖；识别户型按识别面积缩放估算</td></tr>
+        <tr><td>预算引擎</td><td>工程量由几何模型推导（地面/墙面/厨卫/柜体投影/门窗樘数），单价库按西安/洛阳行情与真实报价单分三档校准，写清含/不含</td></tr>
       </table>
     </div>
   </div>
@@ -937,7 +937,7 @@ table.bill .sub{color:var(--muted);font-size:12.5px}
       <tbody id="billBody"></tbody>
     </table>
   </div>
-  <p class="note" style="margin-top:10px">口径：硬装 + 主材，不含家具家电；用量按示例户型 86.6㎡ 计算，单价为原型演示价，正式版按城市与品牌档次校准。实际以现场测量与当地报价为准。</p>
+  <p class="note" style="margin-top:10px">口径：硬装+主材+定制柜+橱柜+洁具+门+封阳台，含管理费（经济版施工队口径不收）；不含家具家电（总价栏单列可选估算）、中央空调/地暖/新风。单价按西安/洛阳 2025–2026 行情与真实报价单校准，工程量由户型几何推导；老房大拆改另加约 80–150 元/㎡。实际以现场测量与当地报价为准。</p>
 
   <div class="sec">
     <h2 style="font-size:21px">材料采购清单</h2>
@@ -6928,45 +6928,123 @@ window.addEventListener("resize",function(){resize3D();
 
 
 
-/* ================= 第5步 预算引擎 ================= */
+/* ================= 第5步 预算引擎 =================
+   单价库锚点：两份真实报价单（洛阳/西安二三线老房翻新成交价）+ 联网行情核对
+   （西安全包750–1400元/㎡、洛阳品质全包1100–1600元/㎡，2026-12）。
+   经济档=本地施工队口径（贴砖人工辅料65–68、瓷砖44–45、防水35–40、
+   集成吊顶100–105、定制柜550–600/㎡投影、橱柜地+吊1310–1500/延米、
+   封窗410/㎡）；舒适/品质按品牌主材与公司管理上浮。
+   工程量全部由几何模型（ROOMS/WALLS洞口）推导，随户型变。
+   口径：硬装+主材+定制柜+橱柜+洁具+门+封阳台；不含家具家电（单列可选）、
+   中央空调/地暖/新风；老房大拆改另加约80–150元/㎡。 */
 var TIERS=[
- {name:"基础版",range:"14–16 万",desc:"够用耐用，先住进去"},
- {name:"舒适版",range:"17–20 万",desc:"主流选择，品质均衡"},
- {name:"升级版",range:"21–25 万",desc:"材料拉满，细节到位"}
+ {name:"经济版",range:"施工队口径",desc:"够用耐用，先住进去",mgmt:0},
+ {name:"舒适版",range:"主流全包",desc:"品牌主材，品质均衡",mgmt:.05},
+ {name:"品质版",range:"中端整装",desc:"材料拉满，细节到位",mgmt:.08}
 ];
-/* prices 三档单价（现代灰调基准），其他风格乘 factor */
-var BILL=[
- {name:"拆改与清运",spec:"非承重墙微调、垃圾清运",qty:1,unit:"项",prices:[6000,7000,8000]},
- {name:"水电改造",spec:"全屋点位重排，厨卫专线",qty:86.6,unit:"㎡",prices:[160,200,240]},
- {name:"防水与吊顶",spec:"卫生间防水1.8m、厨卫铝扣板",qty:1,unit:"项",prices:[9000,12000,16000]},
- {name:"地面铺贴人工辅料",spec:"找平、胶泥、美缝",qty:86.6,unit:"㎡",prices:[70,85,100]},
- {name:"墙面乳胶漆",spec:"腻子找平 + 一底两面",qty:240,unit:"㎡",prices:[28,38,52]},
- {name:"定制柜体",spec:"玄关柜+餐边柜+三间衣柜+阳台吊柜",qty:18,unit:"延米",prices:[1100,1500,2000]},
- {name:"橱柜",spec:"L形地柜+吊柜，石英石台面",qty:4.2,unit:"延米",prices:[1600,2200,3200]},
- {name:"卫浴洁具",spec:"马桶、浴室柜、淋浴房、花洒",qty:1,unit:"套",prices:[8000,13000,19000]},
- {name:"室内门",spec:"卧室门3+卫生间门1+厨房推拉门等",qty:6,unit:"樘",prices:[1200,1800,2600]},
- {name:"封阳台",spec:"断桥铝窗，东、南两面",qty:8,unit:"㎡",prices:[650,850,1200]},
- {name:"灯具与开关插座",spec:"无主灯轨道、筒灯、面板",qty:1,unit:"套",prices:[4500,7000,11000]},
- {name:"踢脚线与窗帘盒",spec:"全屋配套收口",qty:1,unit:"项",prices:[5000,6000,7000]},
- {name:"人工费（泥木油）",spec:"瓦工、木工、油工",qty:86.6,unit:"㎡",prices:[380,460,560]}
-];
-function billRows(){
-  var s=STYLES[state.style],t=state.tier;
-  var areaK=state.planArea/86.6;
-  var rows=[{name:s.floorItem.name,spec:s.floorItem.spec,qty:s.floorItem.qty,unit:s.floorItem.unit,price:s.floorItem.prices[t]}]
-    .concat(BILL.map(function(b){return {name:b.name,spec:b.spec,qty:b.qty,unit:b.unit,price:b.prices[t]}}));
-  rows.forEach(function(r){
-    if(r.unit==="㎡"||r.unit==="块")r.qty=Math.round(r.qty*areaK*10)/10;
-    else if(r.unit==="延米")r.qty=Math.round(r.qty*Math.sqrt(areaK)*10)/10;
-    r.price=Math.round(r.price*s.factor);
-    r.sum=Math.round(r.price*r.qty);
+function roomKind(r){
+  var n=r.name||"";
+  if(/厨/.test(n))return"kitchen";
+  if(/卫|浴/.test(n))return"bath";
+  if(/阳台/.test(n))return"balcony";
+  if(/卧|书房|儿童/.test(n))return"bed";
+  if(/客|餐/.test(n))return"living";
+  return"other";
+}
+function planQuantities(){
+  var q={area:0,floorDry:0,balcony:0,kitchen:0,bath:0,bathN:0,bedN:0,
+    wallTile:0,waterproof:0,paint:0,ceilingWet:0,ceilingGyp:0,skirting:0,
+    wardrobe:0,kitchenCab:0,doors:0,slideDoors:0,winArea:0,perim:0};
+  ROOMS.forEach(function(r){
+    var w=Math.abs(r.x1-r.x0),d=Math.abs(r.y1-r.y0),a=w*d,per=2*(w+d),k=roomKind(r);
+    q.area+=a;q.perim+=per;
+    if(k==="kitchen"){q.kitchen+=a;q.wallTile+=per*2.4-3;q.ceilingWet+=a;
+      q.waterproof+=a*.5+per*.3;q.kitchenCab+=Math.max(2,Math.min(4.5,Math.sqrt(a)*1.15));}
+    else if(k==="bath"){q.bath+=a;q.bathN++;q.wallTile+=per*2.4-2;q.ceilingWet+=a;
+      q.waterproof+=a+per*1.2;}
+    else if(k==="balcony"){q.balcony+=a;q.ceilingGyp+=a;q.waterproof+=a*.6;}
+    else{q.floorDry+=a;q.skirting+=per*.82;
+      if(k==="bed"){q.bedN++;q.wardrobe+=Math.min(Math.min(w,d)*.65,2.2)*2.4;}
+      if(/过道|玄关|走廊/.test(r.name||""))q.ceilingGyp+=a*.6;}
+    q.paint+=per*2.7;
   });
+  q.wardrobe+=2.4; /* 玄关鞋柜/餐边柜投影约1.2延米×2.4 */
+  q.paint=Math.max(0,q.paint-q.wallTile-q.area*.55); /* 扣厨卫墙砖面与门窗洞口约数 */
+  WALLS.forEach(function(wall){
+    (wall.openings||[]).forEach(function(o){
+      var wdt=Math.abs(o.b-o.a);
+      if(o.type==="door")q.doors++;
+      else if(o.type==="slide")q.slideDoors++;
+      else if(o.type==="win"||o.type==="bay"||o.type==="floorwin")
+        q.winArea+=wdt*((o.head||2.4)-(o.sill||0));
+    });
+  });
+  if(!q.doors)q.doors=Math.max(3,q.bedN+q.bathN+1);
+  q.winArea=Math.min(q.winArea,q.balcony>0?q.balcony*2.2:q.winArea);
+  Object.keys(q).forEach(function(k){q[k]=Math.round(q[k]*10)/10});
+  return q;
+}
+/* prices 三档单价 [经济,舒适,品质]；mat:true 的行随风格系数浮动 */
+function billRows(){
+  var s=STYLES[state.style],t=state.tier,q=planQuantities();
+  var woodStyle=/木地板|微水泥/.test(s.floorItem.name);
+  var floorArea=q.floorDry+q.balcony+(woodStyle?0:q.kitchen+q.bath);
+  var tileArea=floorArea+q.wallTile;
+  var P={
+    demo:[25,30,35],            /* 拆改清运 元/㎡建筑面积（毛坯基础） */
+    mep:[85,115,155],           /* 水电改造 元/㎡（局改→全改） */
+    waterproof:[40,50,65],      /* 防水 元/㎡ */
+    tileLabor:[66,76,92],       /* 贴砖人工+辅料 元/㎡ */
+    floorMat:woodStyle?[150,230,360]:[48,72,115], /* 地面主材 元/㎡ */
+    wallMat:[44,62,98],         /* 墙砖主材 元/㎡ */
+    grout:[12,16,22],           /* 美缝 元/㎡砖面 */
+    paint:[30,40,55],           /* 腻子乳胶漆全包 元/㎡墙面 */
+    ceilWet:[102,132,185],      /* 厨卫集成吊顶 元/㎡ */
+    ceilGyp:[115,145,195],      /* 石膏板吊顶 元/㎡ */
+    wardrobe:[575,720,980],     /* 定制柜 元/㎡投影 */
+    kitchenCab:[1400,1650,2300],/* 橱柜地+吊 元/延米 */
+    bathSet:[4200,7200,11800],  /* 卫浴洁具 元/套/卫 */
+    door:[950,1450,2250],       /* 室内门 元/樘 */
+    slide:[1500,2200,3400],     /* 推拉门 元/樘 */
+    window:[430,560,820],       /* 封窗 元/㎡ */
+    light:[34,54,86],           /* 灯具开关插座 元/㎡ */
+    skirting:[15,22,36]         /* 踢脚线 元/m */
+  };
+  function row(name,spec,qty,unit,key,mat){
+    var price=P[key][t];if(mat)price=Math.round(price*s.factor);
+    qty=Math.round(qty*10)/10;
+    return {name:name,spec:spec,qty:qty,unit:unit,price:price,sum:Math.round(price*qty)};
+  }
+  var rows=[
+    row("拆改与清运","毛坯基础拆改、垃圾清运（老房大拆另加80–150元/㎡）",q.area,"㎡","demo"),
+    row("水电改造",t===0?"水全改、电局部（报价单口径）":"全屋点位重排，厨卫专线",q.area,"㎡","mep"),
+    row("防水工程","厨卫阳台，淋浴区墙面1.8m，雨虹类",q.waterproof,"㎡","waterproof"),
+    row("贴砖人工辅料","人工+水泥沙胶粉背胶，含海棠角",tileArea,"㎡","tileLabor"),
+    row(s.floorItem.name,s.floorItem.spec,floorArea,"㎡","floorMat",true),
+    row("厨卫墙砖","400×800墙砖主材，含损耗",q.wallTile,"㎡","wallMat",true),
+    row("美缝","真瓷胶/环氧彩砂",tileArea,"㎡","grout"),
+    row("墙面乳胶漆","墙固+腻子找平+一底两面（立邦/多乐士档）",q.paint,"㎡","paint",true),
+    row("厨卫集成吊顶","铝扣板300×600，含浴霸平板灯摊销",q.ceilingWet,"㎡","ceilWet"),
+    row("石膏板吊顶","阳台/过道局部平顶+石膏线",q.ceilingGyp,"㎡","ceilGyp"),
+    row("全屋定制柜","衣柜+玄关柜+餐边柜，ENF级板材，按投影面积",q.wardrobe,"㎡投影","wardrobe",true),
+    row("橱柜","地柜+吊柜，实木多层柜体+石英石台面",q.kitchenCab,"延米","kitchenCab",true),
+    row("卫浴洁具","马桶、浴室柜、花洒、淋浴隔断",q.bathN||1,"套","bathSet",true),
+    row("室内门","卧室/卫生间门含门套五金",q.doors,"樘","door",true)
+  ];
+  if(q.slideDoors)rows.push(row("推拉门","钛镁合金极窄边框玻璃推拉门",q.slideDoors,"樘","slide",true));
+  if(q.winArea>0.5)rows.push(row("封阳台窗","断桥铝双玻，含安装辅料",q.winArea,"㎡","window",true));
+  rows.push(row("灯具与开关插座","灯具、面板、安装",q.area,"㎡","light",true));
+  rows.push(row("踢脚线","实木/竹木纤维，含安装",q.skirting,"m","skirting",true));
+  var sub=rows.reduce(function(a,r){return a+r.sum},0);
+  var mgmt=Math.round(sub*TIERS[t].mgmt);
+  if(mgmt>0)rows.push({name:"工程管理费",spec:"装修公司管理（经济版施工队口径不收）",
+    qty:Math.round(TIERS[t].mgmt*100),unit:"%",price:Math.round(sub/100),sum:mgmt});
   return rows;
 }
 function fmt(n){return "¥"+n.toLocaleString("zh-CN")}
 function renderBudget(){
   var s=STYLES[state.style],t=TIERS[state.tier];
-  $("budgetLead").textContent="当前方案："+s.name+" · "+state.planName+"。切换档次或回到第 3 步换风格，下表逐项实时重算"+(state.generic?"（用量按识别面积缩放估算）":"")+"。";
+  $("budgetLead").textContent="当前方案："+s.name+" · "+state.planName+"。切换档次或回到第 3 步换风格，下表逐项实时重算"+"。工程量由户型几何推导，单价按西安/洛阳行情与真实报价单校准。";
   $("tierRow").innerHTML=TIERS.map(function(x,i){
     return '<button class="tier-btn'+(state.tier===i?" sel":"")+'" data-tier="'+i+'"><b>'+x.name+'</b><span>'+x.range+'<br>'+x.desc+'</span></button>';
   }).join("");
@@ -6978,7 +7056,7 @@ function renderBudget(){
   var max=Math.max.apply(null,rows.map(function(r){return r.sum}));
   $("totalLabel").textContent=s.name+" · "+t.name+" 预估总价";
   $("totalSum").textContent=fmt(total);
-  $("totalMeta").innerHTML="约 "+fmt(Math.round(total/state.planArea))+" / ㎡<br>硬装 + 主材，不含家具家电";
+  $("totalMeta").innerHTML="约 "+fmt(Math.round(total/state.planArea))+" / ㎡<br>硬装+主材+定制柜，不含家具家电（可选约"+fmt(Math.round(state.planArea*[450,700,1100][state.tier]))+"）";
   $("billBody").innerHTML=rows.map(function(r){
     return '<tr><td><b>'+r.name+'</b><div class="sub">'+r.spec+'</div></td>'
       +'<td class="hide-m">'+r.qty+" "+r.unit+'</td>'
@@ -7029,7 +7107,7 @@ function planText(){
   lines.push("","预估总价："+fmt(total)+"（约 "+fmt(Math.round(total/state.planArea))+"/㎡）","",
     "—— 施工顺序 ——",
     "1 量房与拆改 → 2 水电改造 → 3 防水与回填 → 4 瓦工铺贴 → 5 木工与吊顶 → 6 油工墙面 → 7 柜体与门安装 → 8 洁具灯具收尾","",
-    "注：原型演示数据，实际以现场测量与当地报价为准。");
+    "注：单价按西安/洛阳行情与真实报价单校准，不含家具家电与中央空调/地暖；老房大拆改另加约80–150元/㎡。实际以现场测量与当地报价为准。");
   return lines.join("\n");
 }
 $("downloadBtn").addEventListener("click",function(){
