@@ -1933,7 +1933,7 @@ function _laneBottleneck(room,items){
   return Math.min(2.4,(best[farthest]||0)*2);
 }
 var _FOOTPRINT_BAND={living:[.16,.42],bedroom:[.28,.58],dining:[.14,.42],
-  kitchen:[.30,.68],bath:[.28,.62],study:[.14,.46],balcony:[.08,.48],
+  kitchen:[.18,.68],bath:[.28,.62],study:[.14,.46],balcony:[.08,.48],
   hall:[0,.35],corridor:[0,.05],other:[0,.5]};
 var _laneDeferred=false;
 function _thinkingEval(room,items,light){
@@ -1949,7 +1949,7 @@ function _thinkingEval(room,items,light){
     "占地 "+Math.round(band[0]*100)+"–"+Math.round(band[1]*100)+"%",
     (ratio>=band[0]-.02&&ratio<=band[1]+.02)?"pass":"warn",
     "家具占地 "+(ratio*100).toFixed(0)+"%，留白 "+((1-ratio)*100).toFixed(0)+"%"));
-  pen+=_trap(ratio,band[0]-.08,band[0],band[1],band[1]+.14,4);
+  pen+=_trap(ratio,band[0]-.08,band[0],band[1],band[1]+.14,9);
   if(light)return {checks:checks,penalty:pen};
   /* 高家具遮窗 */
   var ops=_roomOpenings(room),winTotal=0,blockedW=0;
@@ -1992,7 +1992,7 @@ function _thinkingEval(room,items,light){
       checks.push(_rangeCheck("main_lane",lane,.6,.9,null,null,
         "≥75cm（目标≥90cm）",
         lane<=0?"主通道被家具切断":"门→门/门→窗瓶颈净宽 "+cm(lane)));
-      pen+=lane<=0?18:_trap(lane,.6,.9,1.6,2.5,7);
+      pen+=lane<=0?26:_trap(lane,.6,.9,1.6,2.5,12)+(lane<.6?(.6-lane)*35:0);
     }
   }
   return {checks:checks,penalty:pen};
@@ -2118,8 +2118,8 @@ function _bedroomEval(room,items,meta,light){
   /* 床档位与房间面积匹配（防小床刷净距分） */
   var area=(room.x1-room.x0)*(room.y1-room.y0);
   var targetW=area>=14?1.8:area>=10?1.5:area>=8?1.35:1.2;
-  pen+=Math.abs(meta.bedW-targetW)*30;
-  pen-=meta.wardLen*3.2; /* 收纳量奖励（就近收纳优先于留白） */
+  pen+=Math.abs(meta.bedW-targetW)*55;
+  pen-=meta.wardLen*4.6; /* 收纳量奖励（就近收纳优先于留白） */
   if(desk){
     var chairGap=_clearDir(room,desk.rect,_oppSide(desk.side),
       _obstacles(items,["desk"]));
@@ -2506,12 +2506,14 @@ function _counterRuns(room,walls){
       /* 与已生成转角台面重叠部分裁掉 */
       runs.forEach(function(r){
         if(rectOverlap(rect,r.rect)>.001){
+          /* 容差 .02：_item 坐标四舍五入后 r.rect[0] 可能比 rect[0] 大 .001，
+             严格比较会把整条台面裁没（147厨房南台面消失根源） */
           if(side==="N"||side==="S"){
-            if(r.rect[2]<=rect[2]&&r.rect[0]<=rect[0])rect[0]=Math.max(rect[0],r.rect[2]);
-            else if(r.rect[0]>=rect[0])rect[2]=Math.min(rect[2],r.rect[0]);
+            if(r.rect[2]<=rect[2]+.02&&r.rect[0]<=rect[0]+.02)rect[0]=Math.max(rect[0],r.rect[2]);
+            else if(r.rect[0]>=rect[0]-.02)rect[2]=Math.min(rect[2],r.rect[0]);
           }else{
-            if(r.rect[3]<=rect[3]&&r.rect[1]<=rect[1])rect[1]=Math.max(rect[1],r.rect[3]);
-            else if(r.rect[1]>=rect[1])rect[3]=Math.min(rect[3],r.rect[1]);
+            if(r.rect[3]<=rect[3]+.02&&r.rect[1]<=rect[1]+.02)rect[1]=Math.max(rect[1],r.rect[3]);
+            else if(r.rect[1]>=rect[1]-.02)rect[3]=Math.min(rect[3],r.rect[1]);
           }
         }
       });
@@ -2535,15 +2537,22 @@ function _counterPath(runs){
     var segLen=dist2(a,b),steps=Math.max(1,Math.round(segLen/.05));
     for(var i=(pts.length?1:0);i<=steps;i++)
       pts.push([a[0]+(b[0]-a[0])*i/steps,a[1]+(b[1]-a[1])*i/steps]);
+    /* 记录本 run 在 pts 中的起止下标，跨 run 连接段不是台面 */
+    run._p0=pts.length-steps-1;run._p1=pts.length-1;run._first=(runs.indexOf(run)===0);
   });
-  var cum=[0];
-  for(var i=1;i<pts.length;i++)cum.push(cum[i-1]+dist2(pts[i-1],pts[i]));
-  return {pts:pts,cum:cum,total:cum[cum.length-1]||0};
+  var cum=[0],onRun=[true];
+  for(var i=1;i<pts.length;i++){
+    cum.push(cum[i-1]+dist2(pts[i-1],pts[i]));
+    onRun.push(runs.some(function(r){return i>r._p0+(r._first?0:1)&&i<=r._p1}));
+  }
+  return {pts:pts,cum:cum,onRun:onRun,total:cum[cum.length-1]||0};
 }
 function _pathPoint(path,s){
   s=_clamp(s,0,path.total);
   for(var i=1;i<path.cum.length;i++){
     if(path.cum[i]>=s){
+      if(path.onRun&&!path.onRun[i])
+        return path.pts[(s-path.cum[i-1]<path.cum[i]-s)?i-1:i].slice();
       var seg=path.cum[i]-path.cum[i-1]||1,t=(s-path.cum[i-1])/seg;
       return [path.pts[i-1][0]+(path.pts[i][0]-path.pts[i-1][0])*t,
               path.pts[i-1][1]+(path.pts[i][1]-path.pts[i-1][1])*t];
@@ -2638,7 +2647,7 @@ function _genKitchen(room){
           if(aisle>8)aisle=Math.min(room.x1-room.x0,room.y1-room.y0)-.6;
           checks.push(_rangeCheck("kitchen_aisle",aisle,.9,1.07,null,null,
             "≥90cm（目标107cm）","工作通道最小净距 "+cm(aisle)));
-          pen+=_trap(aisle,.9,1.07,1.6,2.5,12);
+          pen+=_trap(aisle,.9,1.07,null,null,12); /* 通道宽不是缺点 */
           var e1=dist2(sinkP,stoveP),e2=dist2(stoveP,fridgeC),e3=dist2(fridgeC,sinkP);
           var triMin=Math.min(e1,e2,e3),triMax=Math.max(e1,e2,e3),triSum=e1+e2+e3;
           checks.push(_rangeCheck("kitchen_triangle_edge",triMin,1.2,1.2,2.7,2.7,
@@ -2677,12 +2686,13 @@ function _genKitchen(room){
             return sum+Math.max(r.rect[2]-r.rect[0],r.rect[3]-r.rect[1])},0);
           checks.push(_rangeCheck("kitchen_counter_total",counterTotal,2.4,4.0,null,null,
             "≥4.0m（小厨房≥3.0m）","台面总延米 "+counterTotal.toFixed(2)+"m"));
-          pen+=_trap(counterTotal,2.4,4.0,6,8,7);
+          pen+=_trap(counterTotal,2.4,4.0,null,null,7);
           var fridgeLanding=Math.min.apply(null,runs.map(function(r){
             return _rectDist(fridgeRect,r.rect)}));
           pen+=fridgeLanding<=.1?-2:_trap(fridgeLanding,null,null,.6,1.5,5);
-          pen+=tpl.type==="L型"?-8:(tpl.type==="U型"?-4:
-            (tpl.type==="双排型"?-2:6)); /* L型双面台面优于一字 */
+          var kArea=(room.x1-room.x0)*(room.y1-room.y0);
+          pen+=tpl.type==="L型"?-18:(tpl.type==="U型"?-12:
+            (tpl.type==="双排型"?-8:(kArea>8?14:6))); /* 大厨房一字型台面不够用 */
           var cand={id:"kitchen-"+tpl.type+"-"+tpl.walls.join("")+"-"+stoveFrac+"-"+fside+_r2(foff),
             name:tpl.type+"（"+tpl.walls.map(function(s){return _SIDE_NAME[s]}).join("+")
               +"台面）·冰箱"+_SIDE_NAME[fside],
@@ -2785,12 +2795,18 @@ function _genLiving(room){
           }
           variants.push(items.concat([_item("chair","休闲椅",chairRect,"center",false,"accent")]));
         }
-        if(Math.max(room.x1-room.x0,room.y1-room.y0)>=6){
+        var mergedDining=/客餐厅|餐厅/.test(room.name||"")||area>=18;
+        if(mergedDining||Math.max(room.x1-room.x0,room.y1-room.y0)>=5.2){
           var horiz=(room.x1-room.x0)>=(room.y1-room.y0);
-          var tc=horiz?[room.x0+(room.x1-room.x0)*.22,(room.y0+room.y1)/2]
-                      :[(room.x0+room.x1)/2,room.y0+(room.y1-room.y0)*.22];
-          variants.push(items.concat([_item("diningTable","餐桌 1.6×0.9m",
-            [tc[0]-.8,tc[1]-.45,tc[0]+.8,tc[1]+.45],"center",false,"secondary")]));
+          [.2,.8].forEach(function(fr){
+            var tc=horiz?[room.x0+(room.x1-room.x0)*fr,(room.y0+room.y1)/2]
+                        :[(room.x0+room.x1)/2,room.y0+(room.y1-room.y0)*fr];
+            var tw=horiz?1.6:.9,td=horiz?.9:1.6;
+            var trect=[tc[0]-tw/2,tc[1]-td/2,tc[0]+tw/2,tc[1]+td/2];
+            if(items.some(function(it){return rectOverlap(it.rect,trect)>.001}))return;
+            variants.push(items.concat([_item("diningTable","餐桌 1.6×0.9m",
+              trect,"center",false,"secondary")]));
+          });
         }
         variants.forEach(function(vitems,vi){
           var checks=[],pen=0;
@@ -2834,6 +2850,12 @@ function _genLiving(room){
               &&Math.min(off+ss.w,e.to)-Math.max(off,e.from)>.05}).length;
           pen+=sofaWin*4+sofaOpen*12;
           pen-=ss.w*2.6;
+          /* 功能完整性：客餐厅合并必须有餐桌区，休闲椅围合加分 */
+          var hasTable=vitems.some(function(i){return i.role==="diningTable"});
+          var hasChair=vitems.some(function(i){return i.role==="chair"});
+          if(mergedDining)pen+=hasTable?-16:16;
+          else if(area>=20&&hasTable)pen-=6;
+          if(area>=13)pen+=hasChair?-5:3;
           pen+=Math.abs(tvOpt.off-tvOpt.align)*4+(tvOpt.len<1.8?2:0);
           var cand={id:"living-"+sofaSide+"-"+ss.w+"-"+_r2(off)
               +"-tv"+tvOpt.len+"-"+_r2(tvOpt.off)+"-"+vi,
@@ -3030,11 +3052,40 @@ function _genBalcony(room){
 }
 function _genCorridor(room){
   var w=Math.min(room.x1-room.x0,room.y1-room.y0);
+  var cands=[];
   var cand={id:"corridor-empty",name:"过道不放占地家具",items:[],
     metrics:{width:_r2(w)}};
   var checks=[_mkCheck("hall_no_furniture",0,"=0 件","pass",
     "净宽 "+cm(w)+" 完整保留，仅墙面挂画/感应灯")];
-  return [_finishCandidate(room,cand,checks,0)];
+  var hasEntry=_SIDES.some(function(sd){
+    return _roomOpenings(room)[sd].some(function(e){
+      return e.opening.kind==="entry"})});
+  var isHall=hasEntry||/玄关|入户/.test(room.name||"");
+  cands.push(_finishCandidate(room,cand,checks,isHall?14:0));
+  if(isHall){
+    /* 玄关鞋柜：入户墙两侧/邻墙，柜深.35，留≥.9m 通道 */
+    _SIDES.forEach(function(side){
+      var len=_wallLen(room,side);
+      _freeSegmentOffsets(room,side,1.2).forEach(function(off){
+        var rect=_placeOnWall(room,side,off,1.2,.35);
+        var remain=(side==="N"||side==="S")
+          ?(room.y1-room.y0)-.35:(room.x1-room.x0)-.35;
+        if(remain<.9)return;
+        var shoe=_item("shoeCabinet","鞋柜 1.2m",rect,side,true,"secondary");
+        var c2={id:"hall-shoe-"+side+"-"+_r2(off),
+          name:"玄关鞋柜"+_SIDE_NAME[side],items:[shoe],
+          metrics:{width:_r2(w)}};
+        var ck=[_mkCheck("entry_shoe",null,"鞋柜靠入户门","pass",
+          "鞋柜在"+_SIDE_NAME[side]+"，通道余 "+cm(remain))];
+        var entryC=null;
+        _SIDES.forEach(function(sd2){_roomOpenings(room)[sd2].forEach(function(e){
+          if(e.opening.kind==="entry")entryC=openingCenter(e.opening)})});
+        var shoeDist=entryC?dist2(rectC(rect),entryC):2;
+        cands.push(_finishCandidate(room,c2,ck,-6+shoeDist*3.5));
+      });
+    });
+  }
+  return cands;
 }
 function _genStudy(room){
   var cands=[];
@@ -3070,6 +3121,20 @@ function _genStudy(room){
 function _genOther(room){
   var area=(room.x1-room.x0)*(room.y1-room.y0);
   var cands=[_emptyCandidate(room,"无占地家具（净空保留）")];
+  if(/储物|衣帽/.test(room.name||"")&&area>=1.2){
+    _SIDES.forEach(function(side){
+      var len=_wallLen(room,side);
+      [2.1,1.8,1.5,1.2].forEach(function(wl){
+        if(wl>len)return;
+        var rect=_placeOnWall(room,side,0,wl,.6);
+        var c2={id:"storage-ward-"+side+"-"+wl,
+          name:"储物柜"+_SIDE_NAME[side]+wl+"m",
+          items:[_item("wardrobe","储物柜 "+wl+"m",rect,side,true,"secondary")],
+          metrics:{}};
+        cands.push(_finishCandidate(room,c2,[],-wl*3));
+      });
+    });
+  }
   if(area>=6){
     var study=_genStudy(room);
     study.forEach(function(c){c.name="多功能："+c.name;cands.push(c)});
